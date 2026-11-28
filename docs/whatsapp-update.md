@@ -22,14 +22,17 @@ Every package has one free cancellation, no questions asked (Trevor,
 2026-10-18), starting with each student's next package: a package already
 under way on 2026-10-18 has none, and when the student renews Trevor sends
 them the "What I offer" documents (English and Portuguese) with the new
-rules. The text never mentions it until it's used. When Trevor says a
+rules. Every text for a package that has it says where it stands, as the
+last line in the package box (Trevor, 2026-11-28): "*🎟️ FREE CANCELLATION:
+AVAILABLE*" ("*🎟️ CANCELAMENTO GRÁTIS: DISPONÍVEL*") until it's used, then
+"*🎟️ FREE CANCELLATION: USED*" ("*🎟️ CANCELAMENTO GRÁTIS: USADO*") for the
+rest of that package; a package that began before 2026-10-18 gets no such
+line, and neither does a finished package with it unused. When Trevor says a
 student used theirs, write "Free cancel used <date>" in the sheet's Notas
 column for that student (one per package; clear it when a new package
-starts), send the free-cancel version that time (the regular text with the
+starts) and send the free-cancel version that time (the regular text with the
 thank-you line swapped for one saying the class didn't count and the next
-late one would), and from then on, for the rest of that package, add
-"*🎟️ FREE CANCELLATION: USED*" ("*🎟️ CANCELAMENTO GRÁTIS: USADO*") as the
-last line in the package box. After it, a late cancellation (inside 24 hours
+late one would). After it, a late cancellation (inside 24 hours
 or missed, so it counts) gets the late-cancel version: the same text with
 the thank-you line swapped for one saying the class counts.
 
@@ -52,8 +55,12 @@ See you then!
 ━━━━━━━━━━━━━━
 *✅ CLASSES COMPLETED: {done} OF {package}*
 *📦 CLASSES LEFT: {left}*
+*🎟️ FREE CANCELLATION: AVAILABLE*
 ━━━━━━━━━━━━━━
 ```
+
+The last line only on a package that has the free cancellation (USED once
+it is); the late and moved versions below take it the same way.
 
 ## Portuguese
 
@@ -74,6 +81,7 @@ Até lá!
 ━━━━━━━━━━━━━━
 *✅ AULAS FEITAS: {done} DE {package}*
 *📦 AULAS RESTANTES: {left}*
+*🎟️ CANCELAMENTO GRÁTIS: DISPONÍVEL*
 ━━━━━━━━━━━━━━
 ```
 

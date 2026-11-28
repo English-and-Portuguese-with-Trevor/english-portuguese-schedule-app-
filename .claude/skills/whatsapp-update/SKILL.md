@@ -16,6 +16,7 @@ Student: $ARGUMENTS. Template and rules: `docs/whatsapp-update.md` (read it; it 
    - Next class in the student's own time zone (the sheet's last column), e.g. "7:00 AM (Los Angeles time)", never Denver's unless they are in Denver.
    - Leave out the Meet link line when the student has none.
    - Package lines last, bold, in capitals between rules. When classes done reach the package, add the "package has ended" line from the template.
+   - The free cancellation line, last in the package box, on every text for a package that began on or after 2026-10-18 (the sheet's notes and the bookings say when it began; ask Trevor if unclear): AVAILABLE, or USED when the sheet's Notas say it was used this package. No line for an older package.
 4. Update everything in the same step (Trevor, 2026-11-21: "everything is always being updated when I ask for a WhatsApp message"): mark the class done in the database (`update public.bookings set completed_at = now() where id = <booking> and completed_at is null`; a late-cancellation update needs nothing, it already counts), and on the sheet set classes done to the new "N / P" on every row of that student and Status to Not Paid when N = P. Skip a step only when Trevor says the class didn't happen.
 5. Give Trevor the text in one code block, ready to paste, and one line saying what was updated (the class marked done, the sheet's new count). Nothing is sent from here.
 
