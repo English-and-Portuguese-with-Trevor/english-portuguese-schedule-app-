@@ -76,7 +76,7 @@ describe("ai", () => {
 
   describe("the tools pool", () => {
     it("names the features paid from the pool", () => {
-      expect([...POOL_FEATURES]).toEqual(["writing", "story", "why", "classnote", "classplan", "homework"]);
+      expect([...POOL_FEATURES]).toEqual(["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage"]);
     });
 
     it("coaches writing in the site language, with a last-try line, and sends the task with the text", () => {

@@ -1,0 +1,42 @@
+-- One more admin-only AI feature on /api/ai, paid from the tools pool:
+-- 'lessonpage' (Trevor, 2026-12-04: the student hub's Generate on Lesson plan
+-- builds a full 30-minute lesson page, like the Thanksgiving mini-lesson;
+-- landing repo, src/admin/lessonPage.js). Keep the lists in step with
+-- POOL_FEATURES in src/lib/ai.ts.
+alter table public.ai_turns drop constraint if exists ai_turns_feature_check;
+alter table public.ai_turns add constraint ai_turns_feature_check
+  check (feature in ('partner', 'helper', 'questions', 'vocab', 'writing', 'story', 'madlibs', 'why', 'classnote', 'classplan', 'homework', 'lessonpage'));
+
+create or replace function public.ai_limits(p_user uuid, p_conversation uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with period as (
+    select case when extract(day from now() at time zone 'UTC') >= 27
+      then date_trunc('month', now() at time zone 'UTC') + interval '26 days'
+      else date_trunc('month', now() at time zone 'UTC') - interval '1 month' + interval '26 days'
+    end at time zone 'UTC' as start
+  )
+  select jsonb_build_object(
+    'month_cost', coalesce((select sum(cost) from public.ai_turns, period where created_at >= period.start
+      and feature not in ('writing', 'story', 'madlibs', 'why', 'classnote', 'classplan', 'homework', 'lessonpage')), 0),
+    'pool_cost', coalesce((select sum(cost) from public.ai_turns where feature in ('writing', 'story', 'madlibs', 'why', 'classnote', 'classplan', 'homework', 'lessonpage')), 0),
+    'period_cost', coalesce((select sum(cost) from public.ai_turns, period where created_at >= period.start), 0),
+    'day_turns', (select count(*) from public.ai_turns where user_id = p_user and created_at > now() - interval '24 hours'),
+    'minute_turns', (select count(*) from public.ai_turns where user_id = p_user and created_at > now() - interval '1 minute'),
+    'conversation_turns', (select count(*) from public.ai_turns where user_id = p_user and conversation_id = p_conversation),
+    'off_topic_turns', (select count(*) from public.ai_turns where user_id = p_user and conversation_id = p_conversation and off_topic)
+  );
+$$;
+
+create or replace function public.ai_pool_cost()
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(sum(cost), 0) from public.ai_turns where feature in ('writing', 'story', 'madlibs', 'why', 'classnote', 'classplan', 'homework', 'lessonpage');
+$$;

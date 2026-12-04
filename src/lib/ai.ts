@@ -68,6 +68,9 @@ export const LIMITS = {
   /** The class write-up: the note for the student and up to HOMEWORK_MAX homework items. */
   classplanMaxTokens: 1400,
   homeworkMaxTokens: 700,
+  /** A lesson page (src/lib/lesson-page.ts): Trevor's focus, and room for a whole 30-minute page as JSON (the Thanksgiving one is about 2 000 tokens; an advanced reading page about three times that). */
+  lessonFocusChars: 300,
+  lessonpageMaxTokens: 8000,
 };
 
 /** The most homework items a student has at once (the hub keeps to it too). */
@@ -80,9 +83,10 @@ export const HOMEWORK_MAX = 10;
  * ai_limits and ai_pool_cost functions (20261018120000_ai_tools_pool.sql,
  * which also names 'madlibs': the mad libs check went to plain logic on the
  * lessons site the same day and never calls here); 'classplan' and
- * 'homework' (the student hub, 2026-10-25) joined in 20261025120000_homework.sql.
+ * 'homework' (the student hub, 2026-10-25) joined in 20261025120000_homework.sql,
+ * 'lessonpage' (the hub's Lesson plan tab, 2026-12-04) in 20261204140000_ai_lessonpage.sql.
  */
-export const POOL_FEATURES = ["writing", "story", "why", "classnote", "classplan", "homework"] as const;
+export const POOL_FEATURES = ["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage"] as const;
 
 export const LEVELS = ["A1", "A2", "B1", "B2"] as const;
 export type Level = (typeof LEVELS)[number];

@@ -40,6 +40,7 @@ import {
   type Language,
 } from "@/lib/ai";
 import { checkAdmin } from "@/lib/auth/require-admin";
+import { LESSON_FORMAT_IDS, LESSON_LANGUAGES, LESSON_LEVEL_IDS, lessonpageMessage, lessonpagePrompt, parseLessonPage } from "@/lib/lesson-page";
 import { createServerJobClient } from "@/lib/integration-status";
 import { siteFile } from "@/lib/site-files";
 import { createClient } from "@/lib/supabase/server";
@@ -47,8 +48,8 @@ import { createClient } from "@/lib/supabase/server";
 // The AI features (CLAUDE.md, "AI features"): the conversation partner, the
 // lesson helper, the question coach, Trevor's vocab translator, and (from
 // the tools pool) the writing coach, the story builder, "Why was this
-// wrong?", the class-note tidy-up and the student hub's class write-up and
-// homework drafts. The sites on
+// wrong?", the class-note tidy-up and the student hub's class write-up,
+// homework drafts and lesson pages. The sites on
 // englishandportuguesewithtrevor.com call this with the shared login cookie.
 // The key lives only here (ANTHROPIC_API_KEY). Before every call: the
 // student is logged in and not blocked, the kill switch is on, this month's
@@ -57,6 +58,11 @@ import { createClient } from "@/lib/supabase/server";
 // ends by itself after 40 turns or 3 declined requests. Every call, failed
 // ones too, is a row in ai_turns.
 const SITE_ORIGIN = "https://englishandportuguesewithtrevor.com";
+
+// A whole lesson page takes Sonnet about a minute; every other feature answers
+// in seconds and keeps its 30-second Anthropic timeout.
+export const maxDuration = 180;
+const LESSONPAGE_TIMEOUT = 170_000;
 
 const CORS = {
   "Access-Control-Allow-Origin": SITE_ORIGIN,
@@ -153,13 +159,24 @@ const Body = z.discriminatedUnion("feature", [
     focus: z.string().max(LIMITS.taskChars).optional(),
     context: z.string().min(1).max(LIMITS.contextChars),
   }),
+  z.object({
+    feature: z.literal("lessonpage"),
+    conversation: z.uuid(),
+    // The student's id.
+    scene: z.string().min(1).max(80),
+    language: z.enum(LESSON_LANGUAGES),
+    level: z.enum(LESSON_LEVEL_IDS),
+    format: z.enum(LESSON_FORMAT_IDS),
+    focus: z.string().max(LIMITS.lessonFocusChars).optional(),
+    context: z.string().max(LIMITS.contextChars).optional(),
+  }),
 ]);
 
-// Only Trevor: the class-note tidy-up and the student hub's two features for
-// good, the vocab translator until he approves it for students (landing
+// Only Trevor: the class-note tidy-up and the student hub's three features for
+// good (lesson pages are for him alone: students never see them), the vocab translator until he approves it for students (landing
 // repo's CLAUDE.md, "Students see only what Trevor approves"; the writing
 // coach, story builder and "why" were approved 2026-10-18).
-const ADMIN_ONLY = new Set(["vocab", "classnote", "classplan", "homework"]);
+const ADMIN_ONLY = new Set(["vocab", "classnote", "classplan", "homework", "lessonpage"]);
 const POOL = new Set<string>(POOL_FEATURES);
 
 type Limits = { month_cost: number; pool_cost: number; period_cost?: number; day_turns: number; minute_turns: number; conversation_turns: number; off_topic_turns: number };
@@ -311,6 +328,12 @@ export async function POST(request: Request) {
     maxTokens = LIMITS.homeworkMaxTokens;
     scene = body.scene;
     said = homeworkMessage(body.focus, body.context);
+  } else if (body.feature === "lessonpage") {
+    system = lessonpagePrompt(body.language, body.level, body.format);
+    fallback = "";
+    maxTokens = LIMITS.lessonpageMaxTokens;
+    scene = body.scene;
+    said = lessonpageMessage(body.focus, body.context);
   } else {
     system = classnotePrompt();
     fallback = "";
@@ -345,7 +368,8 @@ export async function POST(request: Request) {
     model,
   };
   try {
-    const client = new Anthropic({ maxRetries: 1, timeout: 30_000 });
+    const long = body.feature === "lessonpage";
+    const client = new Anthropic({ maxRetries: long ? 0 : 1, timeout: long ? LESSONPAGE_TIMEOUT : 30_000 });
     const answer = await askClaude(client, system, messages, maxTokens, model);
     const refused = answer.stopReason === "refusal";
     const reply = refused || !answer.reply ? fallback : answer.reply;
@@ -372,6 +396,14 @@ export async function POST(request: Request) {
       return Response.json({ reply: plan.note, homework: plan.homework }, { headers: CORS });
     }
     if (body.feature === "homework") return Response.json({ items: parseHomework(reply) }, { headers: CORS });
+    if (body.feature === "lessonpage") {
+      const lesson = parseLessonPage(reply, body);
+      if (!lesson) {
+        console.error("[api/ai] lessonpage: no page in the reply, stop reason", answer.stopReason);
+        return refuse("failed", 502);
+      }
+      return Response.json(lesson, { headers: CORS });
+    }
     if (body.feature === "writing") {
       const graded = parseGrade(reply);
       return Response.json({ reply: graded.reply, grade: graded.grade, ended }, { headers: CORS });
