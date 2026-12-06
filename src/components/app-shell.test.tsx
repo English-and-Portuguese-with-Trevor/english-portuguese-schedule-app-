@@ -91,7 +91,7 @@ describe("AppShell", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Daily puzzles", "Articles", "Home", "My progress", "My notes", "Learn", "Tools", "Schedule a class", "App start", "Settings", "Log out"]);
+    ).toEqual(["Daily puzzles", "Articles", "Home", "My progress", "My notes", "Learn", "My Path", "Tools", "Schedule a class", "App start", "Settings", "Log out"]);
     expect(
       within(menu).getByRole("menuitem", { name: "Home" }),
     ).toHaveAttribute("href", LANDING_URL);

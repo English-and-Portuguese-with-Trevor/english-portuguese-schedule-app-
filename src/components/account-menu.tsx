@@ -14,6 +14,7 @@ import {
   Menu,
   Settings as SettingsIcon,
   Smartphone,
+  Route,
   Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -41,6 +42,7 @@ import { logout } from "@/lib/actions/auth";
  * Settings and Log out side by side.
  */
 const TOOLS_URL = "https://englishandportuguesewithtrevor.com/lessons/#/tools";
+const MY_PATH_URL = "https://englishandportuguesewithtrevor.com/lessons/#/my-path";
 /** Home, My progress and My notes: rounded buttons sharing one row; each adds its own soft color. */
 const PILL =
   "min-h-10 flex-auto justify-center whitespace-nowrap rounded-full border px-[0.7rem] py-[0.35rem] text-center font-semibold no-underline focus-visible:ring-2 focus-visible:ring-ring";
@@ -159,6 +161,15 @@ export default function AccountMenu({
               </a>
             </DropdownMenuItem>
           ))}
+        {/* My Path (the lessons site's #/my-path): private students' own lessons, the same accounts as My notes (Trevor, 2026-12-06). */}
+        {privateStudent && (
+          <DropdownMenuItem asChild>
+            <a href={MY_PATH_URL}>
+              <Route />
+              {t("My Path")}
+            </a>
+          </DropdownMenuItem>
+        )}
         {showTools && (
           <DropdownMenuItem asChild>
             <a href={TOOLS_URL}>
