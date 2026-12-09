@@ -22,6 +22,9 @@ describe("lesson pages", () => {
     expect(pt).toContain("2. dialogue (4–9 min)");
     expect(pt).toContain("Básico");
     expect(pt).toContain("Oração da refeição");
+    // Trevor, 2026-12-08: only what the student has covered, never the site's catalog.
+    expect(pt).toContain("Stay inside what the student has covered");
+    expect(pt).toContain("never teach from those lists");
     const en = lessonpagePrompt("English", "lower-advanced", "mini");
     expect(en).toContain("American English");
     expect(en).toContain("The support language is Portuguese.");

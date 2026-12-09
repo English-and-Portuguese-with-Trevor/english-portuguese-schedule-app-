@@ -173,7 +173,8 @@ const Body = z.discriminatedUnion("feature", [
 ]);
 
 // Only Trevor: the class-note tidy-up and the student hub's three features for
-// good (lesson pages are for him alone: students never see them), the vocab translator until he approves it for students (landing
+// good (only he makes lesson pages; students see their own on the lessons
+// site's Mini aulas, without his teacher notes, 2026-12-08), the vocab translator until he approves it for students (landing
 // repo's CLAUDE.md, "Students see only what Trevor approves"; the writing
 // coach, story builder and "why" were approved 2026-10-18).
 const ADMIN_ONLY = new Set(["vocab", "classnote", "classplan", "homework", "lessonpage"]);
