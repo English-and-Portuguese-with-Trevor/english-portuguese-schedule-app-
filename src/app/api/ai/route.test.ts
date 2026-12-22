@@ -314,6 +314,19 @@ describe("POST /api/ai", () => {
       expect(mocks.inserts[0]).toMatchObject({ feature: "classnote", scene: "b1" });
     });
 
+    it("summarizes the class chat for Trevor only, and never keeps the chat itself", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "k");
+      const chat = "Ana S. (6:02 PM): como se escreve jeito?\nTrevor (6:03 PM): j-e-i-t-o";
+      expect((await post({ feature: "chatnote", scene: "s1", learning: "pt", action: "say", text: chat })).status).toBe(403);
+      mocks.admin = true;
+      mocks.create.mockResolvedValueOnce({ content: [{ type: "text", text: "Summary\n- Spelled out jeito\n\nNew words\no jeito | way, knack | everyday" }], stop_reason: "end_turn", usage: { input_tokens: 300, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
+      expect(await (await post({ feature: "chatnote", scene: "s1", learning: "pt", action: "say", text: chat })).json()).toEqual({
+        summary: "- Spelled out jeito",
+        words: [{ term: "o jeito", meaning: "way, knack", tags: ["everyday"] }],
+      });
+      expect(mocks.inserts[0]).toMatchObject({ feature: "chatnote", scene: "s1", student: "(class chat, 2 lines)" });
+    });
+
     it("writes a class up for Trevor only: the note and the homework list, both parsed", async () => {
       vi.stubEnv("ANTHROPIC_API_KEY", "k");
       expect((await post({ feature: "classplan", scene: "b1", action: "say", text: "ser/estar hard", context: "Learning: Portuguese" })).status).toBe(403);

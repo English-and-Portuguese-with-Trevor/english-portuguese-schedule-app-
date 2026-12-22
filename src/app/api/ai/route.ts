@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   askClaude,
   backToScene,
+  chatnotePrompt,
   classnotePrompt,
   classplanMessage,
   classplanPrompt,
@@ -14,6 +15,7 @@ import {
   LEVELS,
   LIMITS,
   modelFor,
+  parseChatNote,
   parseClassPlan,
   parseGrade,
   parseHomework,
@@ -160,6 +162,16 @@ const Body = z.discriminatedUnion("feature", [
     context: z.string().min(1).max(LIMITS.contextChars),
   }),
   z.object({
+    feature: z.literal("chatnote"),
+    conversation: z.uuid(),
+    // The student's id.
+    scene: z.string().min(1).max(80),
+    // The language the student is learning: the new words are only in it.
+    learning: z.enum(["pt", "en"]),
+    action: z.literal("say"),
+    text: z.string().max(LIMITS.chatnoteChars),
+  }),
+  z.object({
     feature: z.literal("lessonpage"),
     conversation: z.uuid(),
     // The student's id.
@@ -173,11 +185,11 @@ const Body = z.discriminatedUnion("feature", [
 ]);
 
 // Only Trevor: the class-note tidy-up and the student hub's three features for
-// good (only he makes lesson pages; students see their own on the lessons
+// good, the class chat's Summarize (2026-12-21) (only he makes lesson pages; students see their own on the lessons
 // site's Mini aulas, without his teacher notes, 2026-12-08), the vocab translator until he approves it for students (landing
 // repo's CLAUDE.md, "Students see only what Trevor approves"; the writing
 // coach, story builder and "why" were approved 2026-10-18).
-const ADMIN_ONLY = new Set(["vocab", "classnote", "classplan", "homework", "lessonpage"]);
+const ADMIN_ONLY = new Set(["vocab", "classnote", "classplan", "homework", "lessonpage", "chatnote"]);
 const POOL = new Set<string>(POOL_FEATURES);
 
 type Limits = { month_cost: number; pool_cost: number; period_cost?: number; day_turns: number; minute_turns: number; conversation_turns: number; off_topic_turns: number };
@@ -261,6 +273,8 @@ export async function POST(request: Request) {
   let maxTokens = LIMITS.maxTokens;
   let scene: string;
   let said = text;
+  // What the ledger keeps of the message (the class chat is never kept: it's deleted after 12 hours).
+  let logged: string | null = null;
   let open = START_PROMPT;
   let close = END_PROMPT;
   if (body.feature === "partner") {
@@ -329,6 +343,12 @@ export async function POST(request: Request) {
     maxTokens = LIMITS.homeworkMaxTokens;
     scene = body.scene;
     said = homeworkMessage(body.focus, body.context);
+  } else if (body.feature === "chatnote") {
+    system = chatnotePrompt(body.learning);
+    fallback = "";
+    maxTokens = LIMITS.chatnoteMaxTokens;
+    scene = body.scene;
+    logged = `(class chat, ${text.split("\n").length} lines)`;
   } else if (body.feature === "lessonpage") {
     system = lessonpagePrompt(body.language, body.level, body.format);
     fallback = "";
@@ -365,7 +385,7 @@ export async function POST(request: Request) {
     feature: body.feature,
     conversation_id: body.conversation,
     scene,
-    student: action === "say" ? said : `(${action})`,
+    student: action === "say" ? (logged ?? said) : `(${action})`,
     model,
   };
   try {
@@ -397,6 +417,7 @@ export async function POST(request: Request) {
       return Response.json({ reply: plan.note, homework: plan.homework }, { headers: CORS });
     }
     if (body.feature === "homework") return Response.json({ items: parseHomework(reply) }, { headers: CORS });
+    if (body.feature === "chatnote") return Response.json(parseChatNote(reply), { headers: CORS });
     if (body.feature === "lessonpage") {
       const lesson = parseLessonPage(reply, body);
       if (!lesson) {

@@ -176,9 +176,9 @@ export default function PrivacyPage() {
           <ul>
             <li>Only you and Trevor can read your chat.</li>
             <li>
-              It&apos;s used for note-taking: after class, Trevor may copy the chat and use it, sometimes with an
-              AI tool such as Claude, to write notes on what you worked on, like new words and corrections.
-              Those notes are kept with your class notes.
+              It&apos;s used for note-taking: Trevor may copy the chat, or have Claude sum it up (see AI
+              below), to write notes on what you worked on, like new words and corrections. Those notes go in
+              that day&apos;s class note in your My notes.
             </li>
             <li>
               Every message is deleted automatically 12 hours after it&apos;s sent. Chat messages aren&apos;t
@@ -218,10 +218,12 @@ export default function PrivacyPage() {
             the conversation so far, the scene, task or lesson text and your level, goes to Anthropic to
             write the reply. Nothing else about you is sent: not your name,
             email, progress or results. Anthropic doesn&apos;t use what it receives to train its models.
-            For private students, Trevor also uses Claude to tidy up his class notes and to draft homework:
-            his notes on your class and a short summary of what you&apos;ve been studying (lessons finished,
-            scores and mistakes, without your name or email) go to Anthropic for that, and he reads and
-            edits everything before you see it.
+            For private students, Trevor also uses Claude to tidy up his class notes, to draft homework and to
+            sum up the class chat: his notes on your class, a short summary of what you&apos;ve been studying
+            (lessons finished, scores and mistakes, without your name or email) and, when he asks for a
+            summary, the class chat with the names in it go to Anthropic for that, and he reads and edits
+            everything before you see it. Only the summary is kept, in your class notes; the chat itself
+            isn&apos;t stored by that step.
             The partner&apos;s voice and the Speak button use your browser&apos;s own speech features, as described
             above, and the voice is off until you turn it on. These chats are kept with your account and
             deleted with it. There is a limit on how much each student can use them in a day.

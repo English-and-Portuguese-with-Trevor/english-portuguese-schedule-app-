@@ -71,6 +71,9 @@ export const LIMITS = {
   /** A lesson page (src/lib/lesson-page.ts): Trevor's focus, and room for a whole 30-minute page as JSON (the Thanksgiving one is about 2 000 tokens; an advanced reading page about three times that). */
   lessonFocusChars: 300,
   lessonpageMaxTokens: 8000,
+  /** The class chat (lessons site) as it's sent for a summary, and room for the summary and its words. */
+  chatnoteChars: 12_000,
+  chatnoteMaxTokens: 1200,
 };
 
 /** The most homework items a student has at once (the hub keeps to it too). */
@@ -84,9 +87,10 @@ export const HOMEWORK_MAX = 10;
  * which also names 'madlibs': the mad libs check went to plain logic on the
  * lessons site the same day and never calls here); 'classplan' and
  * 'homework' (the student hub, 2026-10-25) joined in 20261025120000_homework.sql,
- * 'lessonpage' (the hub's Lesson plan tab, 2026-12-04) in 20261204140000_ai_lessonpage.sql.
+ * 'lessonpage' (the hub's Lesson plan tab, 2026-12-04) in 20261204140000_ai_lessonpage.sql,
+ * 'chatnote' (the lessons site's class chat, 2026-12-21) in 20261222120000_ai_chatnote.sql.
  */
-export const POOL_FEATURES = ["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage"] as const;
+export const POOL_FEATURES = ["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage", "chatnote"] as const;
 
 export const LEVELS = ["A1", "A2", "B1", "B2"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -431,6 +435,41 @@ Palavras novas / New words
 word — meaning (the meaning in the student's other language: English for Portuguese words, Portuguese for English words)
 
 Use only what the notes say: never add material, exercises, words or dates the teacher didn't mention. Fix spelling and expand abbreviations. Keep links exactly as written. Reply with only the note: no greeting, no sign-off, no XML or system tags.`;
+}
+
+// The class chat's Summarize (feature 'chatnote', admin only; Trevor,
+// 2026-12-21: "make a button that summarizes notes and suggests vocabulary if
+// in the target language of the student"): the chat between Trevor and one
+// student comes back as a short summary for the student and the new words in
+// the language they're learning, which Trevor edits before saving them to that
+// day's class note (lessons site, src/components/ClassChat.jsx).
+export function chatnotePrompt(learning: Language) {
+  const [target, other] = learning === "en" ? ["American English", "Brazilian Portuguese"] : ["Brazilian Portuguese", "American English"];
+  return `You turn the chat from a private online language class into notes for the student. Trevor teaches; the student is learning ${target}. In class they use the chat to spell out words, share sentences and correct mistakes. Each line is "Name (time): message".
+
+Reply in exactly this shape, plain text, no markdown:
+
+Summary
+- one short line per point the chat shows was covered: words spelled out, corrections, questions asked, sentences practiced, homework mentioned
+
+New words
+term | meaning | topic
+
+- Summary: in ${target === "Brazilian Portuguese" ? "English, with the Portuguese examples kept in Portuguese" : "English"}; at most 8 lines; only what the chat shows, never material it doesn't mention. Leave the part out if the chat says nothing worth noting.
+- New words: only words or short phrases in ${target} that appear in the chat and are worth learning, at most 15, each once. The term as written in the chat, spelled correctly${target === "Brazilian Portuguese" ? " (a Portuguese noun gets its article: casa → a casa)" : ""}; its meaning in ${other}, short; one lowercase English topic tag (food, travel, family, home, work, health, time, places, feelings, school, grammar…). Never list words in ${other}. Brazilian Portuguese only: você, never tu. Leave the part out if there are none.
+- Reply with only these parts: no greeting, no sign-off.`;
+}
+
+/** The summary and the new words from a chatnote reply. */
+export function parseChatNote(text: string) {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const at = lines.findIndex((line) => /^\s*new words\s*:?\s*$/i.test(line));
+  const summary = (at === -1 ? lines : lines.slice(0, at))
+    .filter((line) => !/^\s*summary\s*:?\s*$/i.test(line))
+    .join("\n")
+    .trim();
+  const words = at === -1 ? [] : parseVocab(lines.slice(at + 1).join("\n")).slice(0, 15);
+  return { summary, words };
 }
 
 // The student hub (admin only, the admin dashboard's /admin/#/hub/<id>, landing

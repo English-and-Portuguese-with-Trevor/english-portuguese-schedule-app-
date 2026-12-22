@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { modelFor, parseStudyNote, studyNoteMessage, classnotePrompt, classplanMessage, classplanPrompt, helperPrompt, HOMEWORK_MAX, homeworkMessage, homeworkPrompt, parseClassPlan, parseHomework, LEVELS, LIMITS, OFF_TAG, parseGrade, parseReply, parseVocab, POOL_FEATURES, questionMessage, splitTerms, questionsPrompt, SCENES, STORY_THEMES, storyPrompt, systemPrompt, turnCost, vocabPrompt, whyMessage, whyPrompt, writingMessage, writingPrompt } from "@/lib/ai";
+import { chatnotePrompt, modelFor, parseChatNote, parseStudyNote, studyNoteMessage, classnotePrompt, classplanMessage, classplanPrompt, helperPrompt, HOMEWORK_MAX, homeworkMessage, homeworkPrompt, parseClassPlan, parseHomework, LEVELS, LIMITS, OFF_TAG, parseGrade, parseReply, parseVocab, POOL_FEATURES, questionMessage, splitTerms, questionsPrompt, SCENES, STORY_THEMES, storyPrompt, systemPrompt, turnCost, vocabPrompt, whyMessage, whyPrompt, writingMessage, writingPrompt } from "@/lib/ai";
 
 describe("ai", () => {
   it("prices a Haiku turn in dollars, cached tokens cheaper", () => {
@@ -76,7 +76,7 @@ describe("ai", () => {
 
   describe("the tools pool", () => {
     it("names the features paid from the pool", () => {
-      expect([...POOL_FEATURES]).toEqual(["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage"]);
+      expect([...POOL_FEATURES]).toEqual(["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage", "chatnote"]);
     });
 
     it("coaches writing in the site language, with a last-try line, and sends the task with the text", () => {
@@ -166,5 +166,23 @@ describe("class notes writer", () => {
   });
   it("has no study when there's no second part", () => {
     expect(parseStudyNote("Just a note.", lessons)).toEqual({ note: "Just a note.", study: [] });
+  });
+});
+
+describe("class chat summary", () => {
+  it("asks only for words in the language the student is learning", () => {
+    expect(chatnotePrompt("pt")).toContain("learning Brazilian Portuguese");
+    expect(chatnotePrompt("pt")).toContain("Never list words in American English");
+    expect(chatnotePrompt("en")).toContain("Never list words in Brazilian Portuguese");
+  });
+  it("splits the summary from the new words", () => {
+    expect(parseChatNote("Summary\n- Spelled out jeito\n- Fixed eu vai → eu vou\n\nNew words:\no jeito | way | everyday\neu vou | I go | grammar")).toEqual({
+      summary: "- Spelled out jeito\n- Fixed eu vai → eu vou",
+      words: [
+        { term: "o jeito", meaning: "way", tags: ["everyday"] },
+        { term: "eu vou", meaning: "I go", tags: ["grammar"] },
+      ],
+    });
+    expect(parseChatNote("Summary\n- Just hello")).toEqual({ summary: "- Just hello", words: [] });
   });
 });
