@@ -327,6 +327,20 @@ describe("POST /api/ai", () => {
       expect(mocks.inserts[0]).toMatchObject({ feature: "chatnote", scene: "s1", student: "(class chat, 2 lines)" });
     });
 
+    it("gives a private student the phrase they want to say, and nobody without a class package", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "k");
+      const ask = () => post({ feature: "saythis", scene: "bubble", learning: "pt", action: "say", text: "I want a coffee please" });
+      expect((await ask()).status).toBe(403);
+      mocks.profile = { ...mocks.profile, class_package: 8 };
+      mocks.create.mockResolvedValueOnce({ content: [{ type: "text", text: "Eu quero um café, por favor | I want a coffee, please" }], stop_reason: "end_turn", usage: { input_tokens: 200, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
+      expect(await (await ask()).json()).toEqual({ phrase: "Eu quero um café, por favor", meaning: "I want a coffee, please" });
+      expect(mocks.inserts[0]).toMatchObject({ feature: "saythis", scene: "bubble", student: "I want a coffee please" });
+      mocks.create.mockResolvedValueOnce({ content: [{ type: "text", text: "? | ?" }], stop_reason: "end_turn", usage: { input_tokens: 200, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
+      const unclear = await ask();
+      expect(unclear.status).toBe(422);
+      expect(await unclear.json()).toEqual({ error: "unclear" });
+    });
+
     it("writes a class up for Trevor only: the note and the homework list, both parsed", async () => {
       vi.stubEnv("ANTHROPIC_API_KEY", "k");
       expect((await post({ feature: "classplan", scene: "b1", action: "say", text: "ser/estar hard", context: "Learning: Portuguese" })).status).toBe(403);

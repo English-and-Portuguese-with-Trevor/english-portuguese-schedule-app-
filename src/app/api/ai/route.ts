@@ -5,6 +5,8 @@ import {
   askClaude,
   backToScene,
   chatnotePrompt,
+  saythisPrompt,
+  parseSaythis,
   classnotePrompt,
   classplanMessage,
   classplanPrompt,
@@ -172,6 +174,16 @@ const Body = z.discriminatedUnion("feature", [
     text: z.string().max(LIMITS.chatnoteChars),
   }),
   z.object({
+    feature: z.literal("saythis"),
+    conversation: z.uuid(),
+    // The page ('bubble').
+    scene: z.string().min(1).max(80),
+    // The language the student is learning: the phrase comes back in it.
+    learning: z.enum(["pt", "en"]),
+    action: z.literal("say"),
+    text: z.string().max(LIMITS.saythisChars),
+  }),
+  z.object({
     feature: z.literal("lessonpage"),
     conversation: z.uuid(),
     // The student's id.
@@ -226,11 +238,13 @@ export async function POST(request: Request) {
 
   const db = createServerJobClient();
   const [{ data: profile }, { data: settings }, { data: limitsData }] = await Promise.all([
-    db.from("profiles").select("ai_blocked, learning_language, role, lesson_access, site_language").eq("id", user.id).single(),
+    db.from("profiles").select("ai_blocked, learning_language, role, lesson_access, site_language, class_package").eq("id", user.id).single(),
     db.from("ai_settings").select("enabled, monthly_cap, tools_cap, daily_turns").eq("id", true).single(),
     db.rpc("ai_limits", { p_user: user.id, p_conversation: body.conversation }),
   ]);
   if (!profile || profile.ai_blocked) return refuse("blocked", 403);
+  // The Bubble is for Trevor's private students (a class package) and Trevor.
+  if (body.feature === "saythis" && profile.role !== "admin" && profile.class_package == null) return refuse("blocked", 403);
   const site = siteLanguageOf(profile.site_language);
 
   // An explanation already given for this check, pick and language costs nothing again.
@@ -349,6 +363,11 @@ export async function POST(request: Request) {
     maxTokens = LIMITS.chatnoteMaxTokens;
     scene = body.scene;
     logged = `(class chat, ${text.split("\n").length} lines)`;
+  } else if (body.feature === "saythis") {
+    system = saythisPrompt(body.learning);
+    fallback = "";
+    maxTokens = LIMITS.saythisMaxTokens;
+    scene = body.scene;
   } else if (body.feature === "lessonpage") {
     system = lessonpagePrompt(body.language, body.level, body.format);
     fallback = "";
@@ -418,6 +437,10 @@ export async function POST(request: Request) {
     }
     if (body.feature === "homework") return Response.json({ items: parseHomework(reply) }, { headers: CORS });
     if (body.feature === "chatnote") return Response.json(parseChatNote(reply), { headers: CORS });
+    if (body.feature === "saythis") {
+      const said = parseSaythis(reply);
+      return said ? Response.json(said, { headers: CORS }) : refuse("unclear", 422);
+    }
     if (body.feature === "lessonpage") {
       const lesson = parseLessonPage(reply, body);
       if (!lesson) {

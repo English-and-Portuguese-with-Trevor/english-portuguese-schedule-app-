@@ -120,13 +120,18 @@ export default function PrivacyPage() {
               deleted 12 hours after it&apos;s sent (see Class chat below).
             </li>
             <li>
+              <strong>Your bubble:</strong> if you&apos;re one of Trevor&apos;s private students, the words you add to
+              your bubble on the Lessons site, your times in its quick check, and the phrases you want to learn
+              to say with how many times you&apos;ve said them. Only you and Trevor can see them.
+            </li>
+            <li>
               <strong>My mistakes:</strong> which of the questions you missed you tick as learned on the
               notebook site. Trevor can see those ticks.
             </li>
             <li>
               <strong>AI practice:</strong> when you&apos;re logged in, everything you write to the conversation
               partner (Conversations site), the lesson helper, the question and writing coaches and the story
-              builder (Lessons site), the knowledge checks you ask &ldquo;Why was this wrong?&rdquo; about, the
+              builder and the Bubble&apos;s translator (Lessons site), the knowledge checks you ask &ldquo;Why was this wrong?&rdquo; about, the
               replies, and what each exchange cost. Trevor reads these to see how the practice is going.
             </li>
             <li>
@@ -212,8 +217,8 @@ export default function PrivacyPage() {
         <section className="flex flex-col gap-2">
           <h2>AI conversation partner, lesson helper and coaches</h2>
           <p>
-            The conversation partner, the lesson helper, the question and writing coaches, the story builder
-            and &ldquo;Why was this wrong?&rdquo; are answered by Claude, an AI model from Anthropic. Each
+            The conversation partner, the lesson helper, the question and writing coaches, the story builder,
+            the Bubble&apos;s translator and &ldquo;Why was this wrong?&rdquo; are answered by Claude, an AI model from Anthropic. Each
             message you send (or the text you write, or the knowledge check and the answer you picked), with
             the conversation so far, the scene, task or lesson text and your level, goes to Anthropic to
             write the reply. Nothing else about you is sent: not your name,

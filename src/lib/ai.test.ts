@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chatnotePrompt, modelFor, parseChatNote, parseStudyNote, studyNoteMessage, classnotePrompt, classplanMessage, classplanPrompt, helperPrompt, HOMEWORK_MAX, homeworkMessage, homeworkPrompt, parseClassPlan, parseHomework, LEVELS, LIMITS, OFF_TAG, parseGrade, parseReply, parseVocab, POOL_FEATURES, questionMessage, splitTerms, questionsPrompt, SCENES, STORY_THEMES, storyPrompt, systemPrompt, turnCost, vocabPrompt, whyMessage, whyPrompt, writingMessage, writingPrompt } from "@/lib/ai";
+import { chatnotePrompt, saythisPrompt, parseSaythis, modelFor, parseChatNote, parseStudyNote, studyNoteMessage, classnotePrompt, classplanMessage, classplanPrompt, helperPrompt, HOMEWORK_MAX, homeworkMessage, homeworkPrompt, parseClassPlan, parseHomework, LEVELS, LIMITS, OFF_TAG, parseGrade, parseReply, parseVocab, POOL_FEATURES, questionMessage, splitTerms, questionsPrompt, SCENES, STORY_THEMES, storyPrompt, systemPrompt, turnCost, vocabPrompt, whyMessage, whyPrompt, writingMessage, writingPrompt } from "@/lib/ai";
 
 describe("ai", () => {
   it("prices a Haiku turn in dollars, cached tokens cheaper", () => {
@@ -76,7 +76,7 @@ describe("ai", () => {
 
   describe("the tools pool", () => {
     it("names the features paid from the pool", () => {
-      expect([...POOL_FEATURES]).toEqual(["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage", "chatnote"]);
+      expect([...POOL_FEATURES]).toEqual(["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage", "chatnote", "saythis"]);
     });
 
     it("coaches writing in the site language, with a last-try line, and sends the task with the text", () => {
@@ -170,6 +170,17 @@ describe("class notes writer", () => {
 });
 
 describe("class chat summary", () => {
+  it("saythis asks for one phrase in the language learned, and reads it back", () => {
+    expect(saythisPrompt("pt")).toContain("in Brazilian Portuguese | its meaning in American English");
+    expect(saythisPrompt("pt")).toContain("você, never tu");
+    expect(saythisPrompt("en")).toContain("in American English | its meaning in Brazilian Portuguese");
+    expect(saythisPrompt("en")).not.toContain("você");
+    expect(parseSaythis("“Eu quero um café” | I want a coffee")).toEqual({ phrase: "Eu quero um café", meaning: "I want a coffee" });
+    expect(parseSaythis("Here you go:\nOi, tudo bem? | Hi, how are you?")).toEqual({ phrase: "Oi, tudo bem?", meaning: "Hi, how are you?" });
+    expect(parseSaythis("? | ?")).toBeNull();
+    expect(parseSaythis("no pipe here")).toBeNull();
+  });
+
   it("asks only for words in the language the student is learning", () => {
     expect(chatnotePrompt("pt")).toContain("learning Brazilian Portuguese");
     expect(chatnotePrompt("pt")).toContain("Never list words in American English");
