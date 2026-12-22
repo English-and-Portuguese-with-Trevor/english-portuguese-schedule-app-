@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         English <em className="text-brand-accent">&amp;</em> Portuguese With Trevor
       </a>
       <h1 className="title mt-8 text-3xl">Privacy Policy</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Last updated October 16, 2026</p>
+      <p className="mt-1 text-sm text-muted-foreground">Last updated December 22, 2026</p>
 
       <div className="mt-8 flex flex-col gap-6 leading-relaxed [&_h2]:font-display [&_h2]:text-xl [&_h2]:text-brand [&_ul]:list-disc [&_ul]:pl-5">
         <p>
@@ -115,6 +115,11 @@ export default function PrivacyPage() {
               get an email a month before.
             </li>
             <li>
+              <strong>Class chat:</strong> if you&apos;re one of Trevor&apos;s private students, the messages you and
+              Trevor send in the class chat on the Lessons site, who sent each one and when. Each message is
+              deleted 12 hours after it&apos;s sent (see Class chat below).
+            </li>
+            <li>
               <strong>My mistakes:</strong> which of the questions you missed you tick as learned on the
               notebook site. Trevor can see those ticks.
             </li>
@@ -159,6 +164,29 @@ export default function PrivacyPage() {
             Your information is used only to run the sites, your lessons and your subscription. It&apos;s
             never sold, and never used for advertising.
           </p>
+        </section>
+
+        <section className="flex flex-col gap-2">
+          <h2>Class chat</h2>
+          <p>
+            Private students and Trevor have a class chat on the Lessons site. It&apos;s for communication during
+            class times only, like spelling out a word or sharing a sentence, and not for messages between
+            classes; for those, use WhatsApp or email.
+          </p>
+          <ul>
+            <li>Only you and Trevor can read your chat.</li>
+            <li>
+              It&apos;s used for note-taking: after class, Trevor may copy the chat and use it, sometimes with an
+              AI tool such as Claude, to write notes on what you worked on, like new words and corrections.
+              Those notes are kept with your class notes.
+            </li>
+            <li>
+              Every message is deleted automatically 12 hours after it&apos;s sent. Chat messages aren&apos;t
+              included in the nightly database backups, so no copy of them is kept after that. Anything you or
+              Trevor copied out of the chat before then is yours or his to keep.
+            </li>
+            <li>Don&apos;t share passwords, payment details or other private information in the chat.</li>
+          </ul>
         </section>
 
         <section className="flex flex-col gap-2">
