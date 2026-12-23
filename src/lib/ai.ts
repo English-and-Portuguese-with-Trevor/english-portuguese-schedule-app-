@@ -77,6 +77,9 @@ export const LIMITS = {
   /** The Bubble's "How do I say…?": one thing the student wants to say, and room for the phrase and its meaning. */
   saythisChars: 300,
   saythisMaxTokens: 200,
+  /** Its suggestions: the words the student has, one a line, and room for the new ones. */
+  saythisListChars: 4000,
+  saythisListMaxTokens: 700,
 };
 
 /** The most homework items a student has at once (the hub keeps to it too). */
@@ -491,6 +494,38 @@ Reply with exactly one line: the phrase in ${target} | its meaning in ${other}
 - One phrase, the most common way to say it, short enough to repeat aloud: no alternatives, no explanations, no quotation marks.
 - Keep the student's meaning. Use their name for themselves or others only if they wrote one.${target === "Brazilian Portuguese" ? "\n- Brazilian Portuguese only: você, never tu; Brazilian words over European ones." : ""}
 - If it isn't something a person would want to say (a request to you, an instruction, or anything harmful), reply with only: ? | ?`;
+}
+
+// Its two lists (Trevor, 2026-12-22): "It should give suggestions for phrases
+// to learn" (mode 'suggest') and "a generate button for new floating words"
+// (mode 'words'). The student's words come one a line in the message.
+export function saythisListPrompt(learning: Language, mode: "suggest" | "words") {
+  const [target, other] = learning === "en" ? ["American English", "Brazilian Portuguese"] : ["Brazilian Portuguese", "American English"];
+  const what =
+    mode === "suggest"
+      ? `Suggest 5 short, everyday phrases in ${target} worth learning next: things people say all the time (greetings, reactions, requests, small talk), built on the words the student already has where you can, a small step beyond them, each short enough to repeat aloud.`
+      : `Give 12 new everyday words or very short phrases in ${target} that aren't in the student's list: the most common ones at about the same level as the list (a mix of nouns, verbs and set phrases), as they'd be said in conversation.${target === "Brazilian Portuguese" ? " A noun gets its article: casa → a casa." : ""}`;
+  return `You help a student learning ${target} build the foundation of what they can say automatically. The message lists the words and phrases they already have, one per line (it may say none yet).
+
+${what}
+
+- One per line: the ${target} | its meaning in ${other}, short
+- Nothing from the student's list, and each only once.${target === "Brazilian Portuguese" ? "\n- Brazilian Portuguese only: você, never tu; Brazilian words over European ones." : ""}
+- Reply with only the lines: no heading, no numbering, no notes.`;
+}
+
+/** A saythis list reply as phrases with their meanings. */
+export function parseSaythisList(text: string, max: number) {
+  return text
+    .replace(/\r/g, "")
+    .split("\n")
+    .filter((line) => line.includes("|"))
+    .map((line) => {
+      const [phrase, meaning = ""] = line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, "").split("|").map((part) => part.trim());
+      return { phrase, meaning };
+    })
+    .filter((p) => p.phrase && p.phrase !== "?")
+    .slice(0, max);
 }
 
 /** The phrase and its meaning from a saythis reply, or null when there's none. */

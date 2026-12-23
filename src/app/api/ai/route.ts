@@ -7,6 +7,8 @@ import {
   chatnotePrompt,
   saythisPrompt,
   parseSaythis,
+  saythisListPrompt,
+  parseSaythisList,
   classnotePrompt,
   classplanMessage,
   classplanPrompt,
@@ -180,8 +182,10 @@ const Body = z.discriminatedUnion("feature", [
     scene: z.string().min(1).max(80),
     // The language the student is learning: the phrase comes back in it.
     learning: z.enum(["pt", "en"]),
+    // say: one thing to say (text); suggest/words: the student's words, one a line (text).
+    mode: z.enum(["say", "suggest", "words"]).default("say"),
     action: z.literal("say"),
-    text: z.string().max(LIMITS.saythisChars),
+    text: z.string().max(LIMITS.saythisListChars),
   }),
   z.object({
     feature: z.literal("lessonpage"),
@@ -245,6 +249,7 @@ export async function POST(request: Request) {
   if (!profile || profile.ai_blocked) return refuse("blocked", 403);
   // The Bubble is for Trevor's private students (a class package) and Trevor.
   if (body.feature === "saythis" && profile.role !== "admin" && profile.class_package == null) return refuse("blocked", 403);
+  if (body.feature === "saythis" && body.mode === "say" && text.length > LIMITS.saythisChars) return refuse("bad", 400);
   const site = siteLanguageOf(profile.site_language);
 
   // An explanation already given for this check, pick and language costs nothing again.
@@ -364,9 +369,9 @@ export async function POST(request: Request) {
     scene = body.scene;
     logged = `(class chat, ${text.split("\n").length} lines)`;
   } else if (body.feature === "saythis") {
-    system = saythisPrompt(body.learning);
+    system = body.mode === "say" ? saythisPrompt(body.learning) : saythisListPrompt(body.learning, body.mode);
     fallback = "";
-    maxTokens = LIMITS.saythisMaxTokens;
+    maxTokens = body.mode === "say" ? LIMITS.saythisMaxTokens : LIMITS.saythisListMaxTokens;
     scene = body.scene;
   } else if (body.feature === "lessonpage") {
     system = lessonpagePrompt(body.language, body.level, body.format);
@@ -437,6 +442,9 @@ export async function POST(request: Request) {
     }
     if (body.feature === "homework") return Response.json({ items: parseHomework(reply) }, { headers: CORS });
     if (body.feature === "chatnote") return Response.json(parseChatNote(reply), { headers: CORS });
+    if (body.feature === "saythis" && body.mode !== "say") {
+      return Response.json({ phrases: parseSaythisList(reply, body.mode === "suggest" ? 5 : 12) }, { headers: CORS });
+    }
     if (body.feature === "saythis") {
       const said = parseSaythis(reply);
       return said ? Response.json(said, { headers: CORS }) : refuse("unclear", 422);

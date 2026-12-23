@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chatnotePrompt, saythisPrompt, parseSaythis, modelFor, parseChatNote, parseStudyNote, studyNoteMessage, classnotePrompt, classplanMessage, classplanPrompt, helperPrompt, HOMEWORK_MAX, homeworkMessage, homeworkPrompt, parseClassPlan, parseHomework, LEVELS, LIMITS, OFF_TAG, parseGrade, parseReply, parseVocab, POOL_FEATURES, questionMessage, splitTerms, questionsPrompt, SCENES, STORY_THEMES, storyPrompt, systemPrompt, turnCost, vocabPrompt, whyMessage, whyPrompt, writingMessage, writingPrompt } from "@/lib/ai";
+import { chatnotePrompt, saythisPrompt, parseSaythis, saythisListPrompt, parseSaythisList, modelFor, parseChatNote, parseStudyNote, studyNoteMessage, classnotePrompt, classplanMessage, classplanPrompt, helperPrompt, HOMEWORK_MAX, homeworkMessage, homeworkPrompt, parseClassPlan, parseHomework, LEVELS, LIMITS, OFF_TAG, parseGrade, parseReply, parseVocab, POOL_FEATURES, questionMessage, splitTerms, questionsPrompt, SCENES, STORY_THEMES, storyPrompt, systemPrompt, turnCost, vocabPrompt, whyMessage, whyPrompt, writingMessage, writingPrompt } from "@/lib/ai";
 
 describe("ai", () => {
   it("prices a Haiku turn in dollars, cached tokens cheaper", () => {
@@ -179,6 +179,9 @@ describe("class chat summary", () => {
     expect(parseSaythis("Here you go:\nOi, tudo bem? | Hi, how are you?")).toEqual({ phrase: "Oi, tudo bem?", meaning: "Hi, how are you?" });
     expect(parseSaythis("? | ?")).toBeNull();
     expect(parseSaythis("no pipe here")).toBeNull();
+    expect(saythisListPrompt("pt", "words")).toContain("Give 12 new everyday words");
+    expect(saythisListPrompt("en", "suggest")).toContain("phrases in American English");
+    expect(parseSaythisList("Here:\n1. a casa | house\n- o sol | sun\n? | ?\nnot a line", 1)).toEqual([{ phrase: "a casa", meaning: "house" }]);
   });
 
   it("asks only for words in the language the student is learning", () => {
