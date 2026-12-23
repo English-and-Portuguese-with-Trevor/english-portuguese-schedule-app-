@@ -348,7 +348,7 @@ describe("POST /api/ai", () => {
       expect(await (await post({ feature: "saythis", scene: "bubble", learning: "pt", mode: "suggest", action: "say", text: "a praia\nbom dia" })).json()).toEqual({
         phrases: [{ phrase: "Até amanhã", meaning: "See you tomorrow" }, { phrase: "Que legal!", meaning: "How cool!" }],
       });
-      expect((mocks.create.mock.calls.at(-1)?.[0] as { system: string }).system).toContain("Suggest 5 short, everyday phrases");
+      expect((mocks.create.mock.calls.at(-1)?.[0] as { system: string }).system).toContain("Mix the lengths");
       expect((await post({ feature: "saythis", scene: "bubble", learning: "pt", mode: "words", action: "say", text: "a praia" })).status).toBe(400);
       expect((await post({ feature: "saythis", scene: "bubble", learning: "pt", action: "say", text: "x".repeat(301) })).status).toBe(400);
     });

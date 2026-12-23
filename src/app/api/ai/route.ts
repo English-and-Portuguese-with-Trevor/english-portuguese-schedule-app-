@@ -443,7 +443,7 @@ export async function POST(request: Request) {
     if (body.feature === "homework") return Response.json({ items: parseHomework(reply) }, { headers: CORS });
     if (body.feature === "chatnote") return Response.json(parseChatNote(reply), { headers: CORS });
     if (body.feature === "saythis" && body.mode !== "say") {
-      return Response.json({ phrases: parseSaythisList(reply, 5) }, { headers: CORS });
+      return Response.json({ phrases: parseSaythisList(reply, 6) }, { headers: CORS });
     }
     if (body.feature === "saythis") {
       const said = parseSaythis(reply);

@@ -77,7 +77,7 @@ export const LIMITS = {
   /** The Bubble's "How do I say…?": one thing the student wants to say, and room for the phrase and its meaning. */
   saythisChars: 300,
   saythisMaxTokens: 200,
-  /** Its suggestions: the words the student has, one a line, and room for five phrases. */
+  /** Its suggestions: the words the student has, one a line, and room for six phrases. */
   saythisListChars: 4000,
   saythisListMaxTokens: 700,
 };
@@ -500,7 +500,7 @@ Reply with exactly one line: the phrase in ${target} | its meaning in ${other}
 // to learn"; mode 'suggest'). The student's words come one a line in the message.
 export function saythisListPrompt(learning: Language) {
   const [target, other] = learning === "en" ? ["American English", "Brazilian Portuguese"] : ["Brazilian Portuguese", "American English"];
-  const what = `Suggest 5 short, everyday phrases in ${target} worth learning next: things people say all the time (greetings, reactions, requests, small talk), built on the words the student already has where you can, a small step beyond them, each short enough to repeat aloud.`;
+  const what = `Suggest 6 everyday phrases in ${target} worth learning next: things people say all the time (greetings, reactions, requests, small talk, plans, opinions), built on the words the student already has where you can, a small step beyond them. Mix the lengths (Trevor: "some short, some longer"), in this order: 2 short ones (2 or 3 words), 2 medium ones (4 to 7 words) and 2 longer whole sentences (8 to 12 words), each still something a person would say aloud in one go.`;
   return `You help a student learning ${target} build the foundation of what they can say automatically. The message lists the words and phrases they already have, one per line (it may say none yet).
 
 ${what}
