@@ -182,8 +182,8 @@ const Body = z.discriminatedUnion("feature", [
     scene: z.string().min(1).max(80),
     // The language the student is learning: the phrase comes back in it.
     learning: z.enum(["pt", "en"]),
-    // say: one thing to say (text); suggest/words: the student's words, one a line (text).
-    mode: z.enum(["say", "suggest", "words"]).default("say"),
+    // say: one thing to say (text); suggest: the student's words, one a line (text).
+    mode: z.enum(["say", "suggest"]).default("say"),
     action: z.literal("say"),
     text: z.string().max(LIMITS.saythisListChars),
   }),
@@ -369,7 +369,7 @@ export async function POST(request: Request) {
     scene = body.scene;
     logged = `(class chat, ${text.split("\n").length} lines)`;
   } else if (body.feature === "saythis") {
-    system = body.mode === "say" ? saythisPrompt(body.learning) : saythisListPrompt(body.learning, body.mode);
+    system = body.mode === "say" ? saythisPrompt(body.learning) : saythisListPrompt(body.learning);
     fallback = "";
     maxTokens = body.mode === "say" ? LIMITS.saythisMaxTokens : LIMITS.saythisListMaxTokens;
     scene = body.scene;
@@ -443,7 +443,7 @@ export async function POST(request: Request) {
     if (body.feature === "homework") return Response.json({ items: parseHomework(reply) }, { headers: CORS });
     if (body.feature === "chatnote") return Response.json(parseChatNote(reply), { headers: CORS });
     if (body.feature === "saythis" && body.mode !== "say") {
-      return Response.json({ phrases: parseSaythisList(reply, body.mode === "suggest" ? 5 : 12) }, { headers: CORS });
+      return Response.json({ phrases: parseSaythisList(reply, 5) }, { headers: CORS });
     }
     if (body.feature === "saythis") {
       const said = parseSaythis(reply);

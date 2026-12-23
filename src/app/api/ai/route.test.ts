@@ -341,7 +341,7 @@ describe("POST /api/ai", () => {
       expect(await unclear.json()).toEqual({ error: "unclear" });
     });
 
-    it("suggests phrases and new floating words for the Bubble, and keeps a phrase to say short", async () => {
+    it("suggests phrases for the Bubble, and keeps a phrase to say short", async () => {
       vi.stubEnv("ANTHROPIC_API_KEY", "k");
       mocks.profile = { ...mocks.profile, class_package: 8 };
       mocks.create.mockResolvedValueOnce({ content: [{ type: "text", text: "1. Até amanhã | See you tomorrow\n- Que legal! | How cool!" }], stop_reason: "end_turn", usage: { input_tokens: 200, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
@@ -349,8 +349,7 @@ describe("POST /api/ai", () => {
         phrases: [{ phrase: "Até amanhã", meaning: "See you tomorrow" }, { phrase: "Que legal!", meaning: "How cool!" }],
       });
       expect((mocks.create.mock.calls.at(-1)?.[0] as { system: string }).system).toContain("Suggest 5 short, everyday phrases");
-      mocks.create.mockResolvedValueOnce({ content: [{ type: "text", text: "o livro | book" }], stop_reason: "end_turn", usage: { input_tokens: 200, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
-      expect(await (await post({ feature: "saythis", scene: "bubble", learning: "pt", mode: "words", action: "say", text: "a praia" })).json()).toEqual({ phrases: [{ phrase: "o livro", meaning: "book" }] });
+      expect((await post({ feature: "saythis", scene: "bubble", learning: "pt", mode: "words", action: "say", text: "a praia" })).status).toBe(400);
       expect((await post({ feature: "saythis", scene: "bubble", learning: "pt", action: "say", text: "x".repeat(301) })).status).toBe(400);
     });
 

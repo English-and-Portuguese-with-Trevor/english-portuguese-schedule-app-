@@ -179,8 +179,7 @@ describe("class chat summary", () => {
     expect(parseSaythis("Here you go:\nOi, tudo bem? | Hi, how are you?")).toEqual({ phrase: "Oi, tudo bem?", meaning: "Hi, how are you?" });
     expect(parseSaythis("? | ?")).toBeNull();
     expect(parseSaythis("no pipe here")).toBeNull();
-    expect(saythisListPrompt("pt", "words")).toContain("Give 12 new everyday words");
-    expect(saythisListPrompt("en", "suggest")).toContain("phrases in American English");
+    expect(saythisListPrompt("en")).toContain("phrases in American English");
     expect(parseSaythisList("Here:\n1. a casa | house\n- o sol | sun\n? | ?\nnot a line", 1)).toEqual([{ phrase: "a casa", meaning: "house" }]);
   });
 
