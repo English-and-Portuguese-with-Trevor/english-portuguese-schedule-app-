@@ -22,6 +22,7 @@ vi.mock("@/lib/site-files", () => ({
 vi.mock("@/lib/ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/ai")>()), askClaude: mocks.ask }));
 
 import { socialPrompt } from "@/lib/social";
+import { judgePrompt } from "@/lib/social-judge";
 import { draftPosts } from "@/lib/social-jobs";
 
 const example = JSON.parse(/\{"title":.*\}/.exec(socialPrompt())![0]);
@@ -38,7 +39,12 @@ it("writes a draft for each opening, the review last from the week's own posts, 
     lesson_content: [{ id: "pix", text: "PIX TEXT" }, { id: "cafezinho", text: "CAFE TEXT" }],
   };
   const seen: string[] = [];
-  mocks.ask.mockImplementation(async (_client: unknown, _system: unknown, [{ content }]: { content: string }[]) => {
+  mocks.ask.mockImplementation(async (_client: unknown, system: unknown, [{ content }]: { content: string }[]) => {
+    if (system === judgePrompt()) {
+      // The judge finds the first post of each batch weak.
+      const count = content.match(/^Post \d+, type/gm)!.length;
+      return { reply: JSON.stringify(Array.from({ length: count }, (_, i) => ({ score: i ? 9 : 5, why: "Because." }))), usage: { input_tokens: 1, output_tokens: 1 }, stopReason: "end_turn" };
+    }
     seen.push(content);
     const count = content.match(/^Post \d/gm)!.length;
     // The very first post answers with a student's name in it.
@@ -46,15 +52,18 @@ it("writes a draft for each opening, the review last from the week's own posts, 
     return { reply: JSON.stringify(posts), usage: { input_tokens: 1, output_tokens: 1 }, stopReason: "end_turn" };
   });
 
-  const { made } = await draftPosts();
-  expect(made).toBe(14);
-  const drafts = mocks.inserted.find((i) => i.table === "social_posts")!.rows as { kind: string; content: { lesson: { id: string }; slides: unknown[]; page: unknown } }[];
-  expect(drafts).toHaveLength(14);
-  expect(drafts.filter((d) => ["ar", "er"].includes(d.content.lesson.id)).length).toBeGreaterThanOrEqual(7);
+  const { made, dropped } = await draftPosts();
+  // 15 in the plan and 4 more, less the one with a name in it; two batches for the judge.
+  expect([made, dropped]).toEqual([16, 2]);
+  const drafts = mocks.inserted.find((i) => i.table === "social_posts")!.rows as { kind: string; status: string; review: { score: number }; content: { lesson: { id: string }; slides: unknown[]; page: unknown } }[];
+  expect(drafts).toHaveLength(18);
+  expect(drafts.filter((d) => d.status === "skipped").map((d) => d.review.score)).toEqual([5, 5]);
+  for (const draft of drafts) expect(draft).not.toHaveProperty("post_at");
+  expect(drafts.filter((d) => ["ar", "er"].includes(d.content.lesson.id)).length).toBeGreaterThanOrEqual(9);
   for (const draft of drafts) expect(draft.content.slides).toHaveLength(5);
   // The review, when the week before it has five posts, looks back at them; the students' names are never sent.
   expect(seen.at(-1)).toMatch(/The week's posts:|quiz: slide 1 asks/);
   expect(seen.join()).not.toContain("Stephen");
   expect(seen.join()).toContain("AR TEXT");
-  expect(mocks.inserted.filter((i) => i.table === "ai_turns").length).toBe(seen.length);
+  expect(mocks.inserted.filter((i) => i.table === "ai_turns").length).toBe(seen.length + 2);
 });

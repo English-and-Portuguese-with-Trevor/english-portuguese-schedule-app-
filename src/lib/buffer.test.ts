@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bufferAccount, channelFor, createPost, metadataFor, readPosts, takeCalls, uploadAsset, type Channel } from "@/lib/buffer";
+import { bufferAccount, channelFor, createPost, metadataFor, readAllowance, readPosts, takeCalls, uploadAsset, type Channel } from "@/lib/buffer";
 
 const channel = (over: Partial<Channel>): Channel => ({ id: "c", name: "englishwithtrevor", service: "instagram", isDisconnected: false, isLocked: false, ...over });
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -18,6 +18,19 @@ describe("channelFor", () => {
     expect(() => channelFor("tiktok", [channel({})])).toThrow("Not connected in Buffer.");
     expect(() => channelFor("instagram", [channel({ isDisconnected: true })])).toThrow("Reconnect it there");
     expect(() => channelFor("instagram", [channel({}), channel({ id: "d", name: "trevor2" })])).toThrow("more than one account");
+  });
+});
+
+describe("readAllowance", () => {
+  const headers = (policy: string, now: string) => new Headers({ "RateLimit-Policy": policy, RateLimit: now });
+  it("takes the 30 day window out of the three", () => {
+    const policy = '"15m";q=150;w=900;pk=:YWNj:, "24h";q=600;w=86400;pk=:YWNj:, "30d";q=2000;w=2592000;pk=:YWNj:';
+    expect(readAllowance(headers(policy, '"15m";r=149;t=900, "24h";r=585;t=79137, "30d";r=1985;t=2584737'))).toEqual({ quota: 2000, left: 1985 });
+  });
+  it("says nothing rather than guess", () => {
+    expect(readAllowance(new Headers())).toBeNull();
+    expect(readAllowance(headers('"24h";q=600;w=86400', '"24h";r=585'))).toBeNull();
+    expect(readAllowance(headers('"30d";q=2000;w=2592000', '"24h";r=585'))).toBeNull();
   });
 });
 

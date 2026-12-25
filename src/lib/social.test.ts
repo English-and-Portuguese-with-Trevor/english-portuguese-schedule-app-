@@ -28,7 +28,7 @@ describe("pickTopics", () => {
     expect(topics[4].card!.front).toBe("bora");
   });
   it("goes to the lesson with the fewest posts so far", () => {
-    const used = (id: string): Earlier => ({ kind: "quiz", post_at: "2026-12-01T16:00:00Z", content: { lesson: { id, title: id } } });
+    const used = (id: string): Earlier => ({ kind: "quiz", post_at: null, created_at: "2026-12-01T16:00:00Z", content: { lesson: { id, title: id } } });
     const earlier = FIRST_LESSONS.filter((id) => id !== "er").map(used);
     expect(pickTopics([{ at, kind: "quiz" }], material, earlier)[0].lesson.id).toBe("er");
   });
@@ -90,7 +90,9 @@ describe("textFor", () => {
   const post = { id: "1a2b3c4d-0000", caption: "Say this.", tags: ["portuguese"], lesson: { id: "pix", title: "O Pix" }, page: true };
   it("sends each network's readers to the free page the way they can get there", () => {
     expect(textFor("facebook", post)).toBe("Say this.\n\nPractice this one free: https://englishandportuguesewithtrevor.com/links/#/p/1a2b3c4d\n\n#portuguese");
-    expect(textFor("instagram", post)).toBe("Say this.\n\nPractice this one free: link in bio\n\n#portuguese");
+    expect(textFor("instagram", { ...post, bio: true })).toBe("Say this.\n\nPractice this one free: link in bio\n\n#portuguese");
+    // His bio doesn't lead there yet: the address itself, never a line that isn't true.
+    expect(textFor("instagram", post)).toContain("Practice this one free: englishandportuguesewithtrevor.com/links\n");
     expect(textFor("tiktok", post)).toContain("Practice this one free: englishandportuguesewithtrevor.com/links\n");
     expect(textFor("instagram", { ...post, page: false })).toContain("More Portuguese at englishandportuguesewithtrevor.com");
   });

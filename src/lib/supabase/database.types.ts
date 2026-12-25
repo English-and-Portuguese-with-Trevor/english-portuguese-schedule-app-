@@ -278,9 +278,10 @@ export type Database = {
           kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
           pictures: string[]
-          post_at: string
+          post_at: string | null
           results: Json
-          status: "draft" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          review: Json | null
+          status: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
           tags: string[]
           updated_at: string
         }
@@ -294,9 +295,10 @@ export type Database = {
           kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
           pictures?: string[]
-          post_at: string
+          post_at?: string | null
           results?: Json
-          status?: "draft" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          review?: Json | null
+          status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
           tags?: string[]
           updated_at?: string
         }
@@ -310,9 +312,10 @@ export type Database = {
           kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks?: string[]
           pictures?: string[]
-          post_at?: string
+          post_at?: string | null
           results?: Json
-          status?: "draft" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          review?: Json | null
+          status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
           tags?: string[]
           updated_at?: string
         }
@@ -360,18 +363,24 @@ export type Database = {
       social_settings: {
         Row: {
           auto_draft: boolean
+          bio_ready: boolean
+          buffer: Json | null
           id: boolean
           networks: string[]
           plan: Json
         }
         Insert: {
           auto_draft?: boolean
+          bio_ready?: boolean
+          buffer?: Json | null
           id?: boolean
           networks?: string[]
           plan?: Json
         }
         Update: {
           auto_draft?: boolean
+          bio_ready?: boolean
+          buffer?: Json | null
           id?: boolean
           networks?: string[]
           plan?: Json
@@ -754,7 +763,7 @@ export type Database = {
         Returns: Json
       }
       count_social_calls: {
-        Args: { p_calls: number }
+        Args: { p_calls: number; p_networks?: Json }
         Returns: undefined
       }
       social_resources: {

@@ -11,7 +11,29 @@ import type { Network } from "@/lib/social";
 const API = "https://api.buffer.com";
 const UPLOADS = "https://uploads.buffer.com/uploads/url";
 
-/** Requests made since the last takeCalls(), for the admin board's tracker: the free plan allows 3,000 in 30 days. */
+/**
+ * What Buffer says is left of the 30 days' requests. Its free plan gives 1,000
+ * for each connected account, 3,000 at most, and counts them all as one total
+ * (developers.buffer.com/guides/api-limits.html, read 2026-12-25).
+ */
+export type Allowance = { quota: number; left: number };
+let allowance: Allowance | null = null;
+export const lastAllowance = () => allowance;
+
+/** The 30 day window out of Buffer's RateLimit-Policy ("name";q=quota;w=seconds) and RateLimit ("name";r=left) headers. */
+export function readAllowance(headers: Headers): Allowance | null {
+  const items = (value: string | null) =>
+    (value ?? "").split(",").map((item) => {
+      const [name, ...fields] = item.trim().split(";").map((part) => part.trim());
+      return { name, ...Object.fromEntries(fields.map((field) => field.split("="))) } as Record<string, string>;
+    });
+  const month = items(headers.get("ratelimit-policy")).find((item) => Number(item.w) === 30 * 86_400);
+  const now = month && items(headers.get("ratelimit")).find((item) => item.name === month.name);
+  const [quota, left] = [Number(month?.q), Number(now?.r)];
+  return now && Number.isFinite(quota) && Number.isFinite(left) ? { quota, left } : null;
+}
+
+/** Requests made since the last takeCalls(), for the admin board's tracker. */
 let calls = 0;
 export function takeCalls() {
   const made = calls;
@@ -30,6 +52,7 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(30_000),
   });
+  allowance = readAllowance(res.headers) ?? allowance;
   const body = (await res.json().catch(() => null)) as { data?: T; errors?: { message: string }[] } | null;
   if (!res.ok || body?.errors?.length || !body?.data) throw new Error(`Buffer: ${body?.errors?.[0]?.message ?? `answered ${res.status}`}`);
   return body.data;

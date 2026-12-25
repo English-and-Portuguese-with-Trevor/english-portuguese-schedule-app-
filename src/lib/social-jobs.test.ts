@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   updates: [] as { id: string; fields: Record<string, unknown> }[],
+  settings: [] as { id: string; fields: Record<string, unknown> }[],
   rows: {} as Record<string, unknown[]>,
   checkAdmin: vi.fn(),
   uploadAsset: vi.fn(async (_key: string, _org: string, url: string) => `asset:${url.split("/").pop()}`),
@@ -13,12 +14,13 @@ vi.mock("@/lib/integration-status", () => ({
   createServerJobClient: () => ({
     rpc: mocks.rpc,
     storage: { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: `https://files/${path}` } }), remove: vi.fn() }) },
-    from: () => {
+    from: (table: string) => {
       // Every filter answers the chain itself; the old-pictures read is the one that ends in limit().
       const chain: Record<string, unknown> = { then: (done: (value: unknown) => void) => done({ data: mocks.rows.recent }) };
-      for (const name of ["select", "in", "lt", "gt", "filter"]) chain[name] = () => chain;
+      for (const name of ["select", "in", "lt", "gt", "filter", "eq", "or"]) chain[name] = () => chain;
+      chain.single = async () => ({ data: { bio_ready: false } });
       chain.limit = async () => ({ data: [] });
-      chain.update = (fields: Record<string, unknown>) => ({ eq: async (_: string, id: string) => void mocks.updates.push({ id, fields: structuredClone(fields) }) });
+      chain.update = (fields: Record<string, unknown>) => ({ eq: async (_: string, id: string) => void (table === "social_settings" ? mocks.settings : mocks.updates).push({ id, fields: structuredClone(fields) }) });
       return chain;
     },
   }),
@@ -30,6 +32,7 @@ vi.mock("@/lib/buffer", async (importOriginal) => ({
   createPost: mocks.createPost,
   readPosts: mocks.readPosts,
   takeCalls: () => 7,
+  lastAllowance: () => ({ quota: 2000, left: 1985 }),
 }));
 vi.mock("@/lib/auth/require-admin", () => ({ checkAdmin: mocks.checkAdmin }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
@@ -56,6 +59,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
   mocks.updates.length = 0;
+  mocks.settings.length = 0;
 });
 
 describe("sendDue", () => {
@@ -65,7 +69,9 @@ describe("sendDue", () => {
     expect(mocks.uploadAsset).toHaveBeenCalledTimes(2);
     expect(mocks.createPost.mock.calls[0][1]).toMatchObject({ channelId: "instagram", assets: [{ image: { id: "asset:1.jpg" } }, { image: { id: "asset:2.jpg" } }] });
     expect(last()).toMatchObject({ status: "sent", results: { instagram: { id: "post:instagram" }, tiktok: { id: "post:tiktok" } } });
-    expect(mocks.rpc).toHaveBeenCalledWith("count_social_calls", { p_calls: 7 });
+    expect(mocks.rpc).toHaveBeenCalledWith("count_social_calls", { p_calls: 7, p_networks: { instagram: 1, tiktok: 1 } });
+    // What the admin board's tracker shows: the accounts, and Buffer's own count.
+    expect(mocks.settings[0].fields.buffer).toMatchObject({ accounts: { instagram: "portuguesewithtrevor", tiktok: "portuguesewithtrevor" }, channels: 2, quota: 2000, left: 1985 });
   });
 
   it("goes on when one network refuses, and never sends again where it already went", async () => {

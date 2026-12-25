@@ -90,7 +90,7 @@ export function hasName(line: string, names: string[]) {
   return names.some((name) => words.has(name[0].toUpperCase() + name.slice(1).toLowerCase()));
 }
 
-export type Earlier = { kind: string; post_at: string; content: Partial<Pick<Content, "key" | "lesson" | "title" | "page">> };
+export type Earlier = { kind: string; post_at: string | null; created_at: string; content: Partial<Pick<Content, "key" | "lesson" | "title" | "page">> };
 
 /**
  * What each opening is about. Half of them, rounded up, come from the first
@@ -345,7 +345,7 @@ export function openings(now: Date, plan: Plan, taken: Date[], count: number): {
   return out.slice(0, count);
 }
 
-export type PostText = { id: string; caption: string; tags: string[]; lesson: { id: string; title: string }; page: boolean };
+export type PostText = { id: string; caption: string; tags: string[]; lesson: { id: string; title: string }; page: boolean; bio?: boolean };
 
 /** Where a post's own free page is, for the link on Facebook. */
 export const pageAddress = (id: string) => `https://${SITE}/links/#/p/${id.slice(0, 8)}`;
@@ -353,9 +353,10 @@ export const pageAddress = (id: string) => `https://${SITE}/links/#/p/${id.slice
 /**
  * What goes under the post on one network. Only Facebook makes a link in the
  * text tappable; Instagram's readers go through his bio, and TikTok's type it.
+ * Until his bio leads to the page (`bio`), Instagram's get the address too.
  */
 export function textFor(network: Network, post: PostText): string {
-  const more = { facebook: pageAddress(post.id), instagram: "link in bio", tiktok: `${SITE}/links` }[network];
+  const more = { facebook: pageAddress(post.id), instagram: post.bio ? "link in bio" : `${SITE}/links`, tiktok: `${SITE}/links` }[network];
   // The drafts written before the posts had pages of their own (December 25) point to the site.
   const line = post.page ? `Practice this one free: ${more}` : `More Portuguese at ${network === "facebook" ? `https://${SITE}` : SITE}`;
   const tags = post.tags.map((tag) => `#${tag}`).join(" ");

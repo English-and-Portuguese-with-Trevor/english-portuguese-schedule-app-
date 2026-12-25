@@ -83,6 +83,8 @@ export const LIMITS = {
   /** The post maker: a lesson's text as the writer gets it, and room for one batch of posts, slides and page included (BATCH in social.ts). */
   socialLessonChars: 11_000,
   socialMaxTokens: 8000,
+  /** The judge's short review of up to ten posts. */
+  socialJudgeMaxTokens: 3000,
 };
 
 /** The most homework items a student has at once (the hub keeps to it too). */
