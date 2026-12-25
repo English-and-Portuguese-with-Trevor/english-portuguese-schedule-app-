@@ -76,6 +76,16 @@ describe("sendDue", () => {
     expect(last()).toMatchObject({ status: "failed", results: { instagram: { id: "earlier" }, tiktok: { state: "error", error: "Buffer: no" } } });
   });
 
+  it("leaves out a network that isn't connected while another one is", async () => {
+    claims({ ...post, networks: ["instagram", "facebook"] });
+    expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
+    expect(last()).toMatchObject({ status: "sent", results: { instagram: { id: "post:instagram" } } });
+    expect(last().results).not.toHaveProperty("facebook");
+    claims({ ...post, networks: ["facebook"] });
+    expect(await sendDue("s")).toEqual({ sent: 0, failed: 1 });
+    expect(last()).toMatchObject({ results: { facebook: { error: "Not connected in Buffer." } } });
+  });
+
   it("sends nothing while Buffer isn't connected, and says so", async () => {
     vi.stubEnv("BUFFER_API_KEY", "");
     claims(post);

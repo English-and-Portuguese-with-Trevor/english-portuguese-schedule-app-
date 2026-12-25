@@ -79,8 +79,9 @@ export async function draftPosts(adminId?: string): Promise<{ made: number }> {
   if (!spend) throw new Error("Couldn't read the AI spend.");
   if (Number(spend.pool_cost) >= Number(ai.tools_cap)) throw new Error("The tools pool is used up. Raise it on the AI tab.");
 
-  const { data: rows } = await db.from("decks").select("id, cards").eq("is_public", true).in("id", [...portuguese.map((lesson) => lesson.deck!), ...EXPRESSION_DECKS]);
-  const decks = new Map((rows ?? []).map((deck) => [deck.id, (deck.cards ?? []) as unknown as Card[]]));
+  const { data: rows, error: unread } = await db.from("decks").select("id, cards").eq("is_public", true).in("id", [...portuguese.map((lesson) => lesson.deck!), ...EXPRESSION_DECKS]);
+  if (unread) throw new Error(`Couldn't read the flashcards: ${unread.message}`);
+  const decks = new Map(rows.map((deck) => [deck.id, (deck.cards ?? []) as unknown as Card[]]));
   const names = profiles.filter((profile) => profile.role !== "admin").flatMap((profile) => profile.full_name?.trim().split(/\s+/)[0] || []);
   const sources = pickSources(slots, { lessons: portuguese, decks, expressions: EXPRESSION_DECKS.flatMap((id) => decks.get(id) ?? []), names }, posts as unknown as Earlier[]);
 
@@ -145,9 +146,12 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
     const content = post.content as unknown as Content;
     const words: PostText = { caption: post.caption, tags: post.tags, lesson: content.lesson };
+    // A network he hasn't connected yet is left out while another one is there: Instagram alone is a start.
+    const connected = (post.networks as Network[]).filter((network) => typeof account !== "string" && account.channels.some((channel) => channel.service === network));
+    const networks = connected.length ? connected : (post.networks as Network[]);
     // The same pictures for every network, handed over once.
     let assets: Promise<string[]> | null = null;
-    for (const network of post.networks as Network[]) {
+    for (const network of networks) {
       if (results[network]?.id) continue;
       try {
         if (typeof account === "string") throw new Error(account);
@@ -170,7 +174,7 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
       // Saved after each one, so a job that dies never forgets what it already sent.
       await save();
     }
-    const failed = (post.networks as Network[]).some((network) => results[network]?.state === "error");
+    const failed = networks.some((network) => results[network]?.state === "error");
     await save({ status: failed ? "failed" : "sent" });
     if (!failed) sent += 1;
   }
