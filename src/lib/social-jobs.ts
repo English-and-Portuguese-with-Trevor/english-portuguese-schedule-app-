@@ -1,0 +1,249 @@
+import Anthropic from "@anthropic-ai/sdk";
+
+import { askClaude, LIMITS, modelFor, turnCost } from "@/lib/ai";
+import { bufferAccount, channelFor, createPost, metadataFor, readPosts, takeCalls, uploadAsset } from "@/lib/buffer";
+import { createServerJobClient } from "@/lib/integration-status";
+import { siteFile } from "@/lib/site-files";
+import {
+  BATCH,
+  type Card,
+  type Content,
+  type Earlier,
+  EXPRESSION_DECKS,
+  finish,
+  type Lesson,
+  type Network,
+  openings,
+  parseSocial,
+  pickSources,
+  type Plan,
+  type PostText,
+  socialMessage,
+  socialPrompt,
+  type Source,
+  textFor,
+} from "@/lib/social";
+import type { Json } from "@/lib/supabase/database.types";
+
+/**
+ * The post maker's work (Trevor, 2026-12-25; CLAUDE.md, "Post maker"): writing
+ * a week of drafts, sending the approved posts that are due through Buffer and
+ * reading back how they did. Trevor's page calls it through /api/social,
+ * pg_cron through /api/social/run.
+ */
+
+type Result = { id?: string; state: "scheduled" | "sent" | "error"; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string };
+type Results = Partial<Record<Network, Result>>;
+type Db = ReturnType<typeof createServerJobClient>;
+
+const BUCKET = "social";
+const DAY = 86_400_000;
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Adds the Buffer requests just made to the day's count. */
+async function countCalls(db: Db) {
+  const made = takeCalls();
+  if (made) await db.rpc("count_social_calls", { p_calls: made });
+}
+
+/**
+ * Writes the next week of drafts, one for each opening in Trevor's plan: his
+ * own cards from released Portuguese lessons, and the AI for the words around
+ * them, under the same switch and tools pool as his other AI helpers.
+ */
+export async function draftPosts(adminId?: string): Promise<{ made: number }> {
+  const db = createServerJobClient();
+  const [{ data: settings }, { data: posts }, { data: ai }, { data: profiles }, lessons] = await Promise.all([
+    db.from("social_settings").select("*").eq("id", true).single(),
+    db.from("social_posts").select("kind, content, post_at, status").order("post_at", { ascending: false }).limit(400),
+    db.from("ai_settings").select("enabled, tools_cap").eq("id", true).single(),
+    db.from("profiles").select("id, role, full_name").order("created_at"),
+    siteFile<Lesson[]>("lessons"),
+  ]);
+  const admin = adminId ?? profiles?.find((profile) => profile.role === "admin")?.id;
+  if (!settings || !posts || !ai || !profiles || !admin) throw new Error("The post maker isn't set up in the database yet.");
+  if (!ai.enabled) throw new Error("The AI features are turned off (AI tab).");
+  const portuguese = (lessons ?? []).filter((lesson) => lesson.deck?.startsWith("pt-lesson-"));
+  if (!portuguese.length) throw new Error("The list of lessons isn't there yet. Try again in 15 minutes.");
+
+  const plan = settings.plan as unknown as Plan;
+  const week = plan.reduce((sum, day) => sum + day.length, 0);
+  const kept = posts.filter((post) => post.status !== "skipped");
+  const slots = openings(new Date(), plan, kept.map((post) => new Date(post.post_at)), Math.min(week, 3 * BATCH));
+  if (!slots.length) throw new Error("Your weekly plan has no open times.");
+
+  const conversation = crypto.randomUUID();
+  const { data: limits } = await db.rpc("ai_limits", { p_user: admin, p_conversation: conversation });
+  const spend = limits as { pool_cost: number; period_cost?: number } | null;
+  if (!spend) throw new Error("Couldn't read the AI spend.");
+  if (Number(spend.pool_cost) >= Number(ai.tools_cap)) throw new Error("The tools pool is used up. Raise it on the AI tab.");
+
+  const { data: rows } = await db.from("decks").select("id, cards").eq("is_public", true).in("id", [...portuguese.map((lesson) => lesson.deck!), ...EXPRESSION_DECKS]);
+  const decks = new Map((rows ?? []).map((deck) => [deck.id, (deck.cards ?? []) as unknown as Card[]]));
+  const names = profiles.filter((profile) => profile.role !== "admin").flatMap((profile) => profile.full_name?.trim().split(/\s+/)[0] || []);
+  const sources = pickSources(slots, { lessons: portuguese, decks, expressions: EXPRESSION_DECKS.flatMap((id) => decks.get(id) ?? []), names }, posts as unknown as Earlier[]);
+
+  const model = modelFor(spend.period_cost);
+  const client = new Anthropic({ maxRetries: 0, timeout: 120_000 });
+  const batches = Array.from({ length: Math.ceil(sources.length / BATCH) }, (_, i) => sources.slice(i * BATCH, (i + 1) * BATCH));
+  const answers = await Promise.all(batches.map((batch) => writeBatch(db, client, batch, { user_id: admin, conversation_id: conversation, model })));
+
+  const drafts = answers.flat().map((words, i) =>
+    words
+      ? {
+          kind: sources[i].kind,
+          content: finish(sources[i], words) as unknown as Json,
+          caption: words.caption,
+          tags: words.tags,
+          networks: settings.networks,
+          post_at: slots[i].at.toISOString(),
+        }
+      : null,
+  );
+  const ready = drafts.filter((draft) => draft !== null);
+  if (!ready.length) throw new Error("The AI didn't answer. Try again in a minute.");
+  const { error } = await db.from("social_posts").insert(ready);
+  if (error) throw new Error(error.message);
+  return { made: ready.length };
+}
+
+/** One AI call for up to BATCH posts; nulls when it failed, so the other batch's drafts still count. */
+async function writeBatch(db: Db, client: Anthropic, batch: Source[], turn: { user_id: string; conversation_id: string; model: string }) {
+  const row = { ...turn, feature: "social", scene: "posts", student: `(${batch.length} posts)` };
+  try {
+    const answer = await askClaude(client, socialPrompt(), [{ role: "user", content: socialMessage(batch) }], LIMITS.socialMaxTokens, turn.model);
+    await db.from("ai_turns").insert({
+      ...row,
+      reply: answer.reply,
+      input_tokens: answer.usage.input_tokens,
+      cached_tokens: answer.usage.cache_read_input_tokens ?? 0,
+      output_tokens: answer.usage.output_tokens,
+      cost: turnCost(turn.model, answer.usage),
+      stop_reason: answer.stopReason,
+    });
+    return parseSocial(answer.reply, batch);
+  } catch (error) {
+    console.error("[social] drafting failed:", error);
+    await db.from("ai_turns").insert({ ...row, reply: "", stop_reason: "error" });
+    return batch.map(() => null);
+  }
+}
+
+/** Sends every approved post that's due. Each network stands alone: one that fails doesn't stop the others. */
+export async function sendDue(secret: string): Promise<{ sent: number; failed: number }> {
+  const db = createServerJobClient();
+  const { data: posts, error } = await db.rpc("claim_social_posts", { p_secret: secret });
+  if (error) throw new Error(`claim_social_posts: ${error.message}`);
+  if (!posts?.length) return { sent: 0, failed: 0 };
+  const key = process.env.BUFFER_API_KEY;
+  const account = key ? await bufferAccount(key).catch(message) : "Buffer isn't connected yet.";
+
+  let sent = 0;
+  for (const post of posts) {
+    const results = { ...(post.results as unknown as Results) };
+    const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
+    const content = post.content as unknown as Content;
+    const words: PostText = { caption: post.caption, tags: post.tags, lesson: content.lesson };
+    // The same pictures for every network, handed over once.
+    let assets: Promise<string[]> | null = null;
+    for (const network of post.networks as Network[]) {
+      if (results[network]?.id) continue;
+      try {
+        if (typeof account === "string") throw new Error(account);
+        const channel = channelFor(network, account.channels);
+        assets ??= Promise.all(
+          post.pictures.map((path) => uploadAsset(key!, account.organizationId, db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, path.split("/").pop()!)),
+        );
+        const id = await createPost(key!, {
+          channelId: channel.id,
+          text: textFor(network, words),
+          assets: (await assets).map((asset) => ({ image: { id: asset } })),
+          metadata: metadataFor(network, content.hook),
+          at: new Date(post.post_at),
+        });
+        results[network] = { id, state: "scheduled" };
+      } catch (err) {
+        console.error(`[social] ${network} failed:`, err);
+        results[network] = { state: "error", error: message(err) };
+      }
+      // Saved after each one, so a job that dies never forgets what it already sent.
+      await save();
+    }
+    const failed = (post.networks as Network[]).some((network) => results[network]?.state === "error");
+    await save({ status: failed ? "failed" : "sent" });
+    if (!failed) sent += 1;
+  }
+  await countCalls(db);
+  return { sent, failed: posts.length - sent };
+}
+
+/** Reads back every post of the last 30 days: is it up, its link and its numbers. Clears the pictures of older ones. */
+export async function readResults(): Promise<{ read: number }> {
+  const db = createServerJobClient();
+  const key = process.env.BUFFER_API_KEY;
+  if (!key) return { read: 0 };
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * DAY);
+
+  const { data: old } = await db.from("social_posts").select("id, pictures").in("status", ["sent", "failed", "skipped"]).lt("post_at", since.toISOString()).filter("pictures", "neq", "{}").limit(50);
+  for (const post of old ?? []) {
+    await db.storage.from(BUCKET).remove(post.pictures);
+    await db.from("social_posts").update({ pictures: [] }).eq("id", post.id);
+  }
+
+  const { data: posts } = await db.from("social_posts").select("id, status, results").in("status", ["sent", "failed"]).gt("post_at", since.toISOString()).lt("post_at", now.toISOString());
+  if (!posts?.length) return { read: 0 };
+  let there;
+  try {
+    const { organizationId, channels } = await bufferAccount(key);
+    // A day of room on each side of the 30.
+    there = await readPosts(key, organizationId, channels.map((channel) => channel.id), new Date(since.getTime() - DAY));
+  } finally {
+    await countCalls(db);
+  }
+  let read = 0;
+  for (const post of posts) {
+    const results = { ...(post.results as unknown as Results) };
+    let status = post.status;
+    for (const [network, result] of Object.entries(results) as [Network, Result][]) {
+      if (!result.id) continue;
+      const found = there.get(result.id);
+      results[network] = {
+        ...result,
+        ...(found
+          ? {
+              state: found.status === "error" ? "error" : "sent",
+              link: found.externalLink ?? result.link,
+              ...(found.status === "error" ? { error: found.error?.message ?? "The network refused it." } : {}),
+              ...(found.metrics?.length ? { metrics: Object.fromEntries(found.metrics.map((metric) => [metric.type, metric.value])) } : {}),
+            }
+          : {}),
+        read_at: now.toISOString(),
+      };
+      if (found?.status === "error") status = "failed";
+      if (found) read += 1;
+    }
+    await db.from("social_posts").update({ results: results as unknown as Json, status }).eq("id", post.id);
+  }
+  return { read };
+}
+
+/** Which networks Buffer can post to right now, for the page: "ok" or the line that says what's missing. */
+export async function connections(networks: readonly Network[]): Promise<Record<string, string>> {
+  const key = process.env.BUFFER_API_KEY;
+  if (!key) return Object.fromEntries(networks.map((network) => [network, "Not connected yet."]));
+  const account = await bufferAccount(key).catch(message);
+  await countCalls(createServerJobClient());
+  return Object.fromEntries(
+    networks.map((network) => {
+      if (typeof account === "string") return [network, account];
+      try {
+        channelFor(network, account.channels);
+        return [network, "ok"];
+      } catch (err) {
+        return [network, message(err)];
+      }
+    }),
+  );
+}

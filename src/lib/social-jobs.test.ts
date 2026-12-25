@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  updates: [] as { id: string; fields: Record<string, unknown> }[],
+  rows: {} as Record<string, unknown[]>,
+  checkAdmin: vi.fn(),
+  uploadAsset: vi.fn(async (_key: string, _org: string, url: string) => `asset:${url.split("/").pop()}`),
+  createPost: vi.fn(async (_key: string, post: { channelId: string }) => `post:${post.channelId}`),
+  readPosts: vi.fn(),
+}));
+vi.mock("@/lib/integration-status", () => ({
+  createServerJobClient: () => ({
+    rpc: mocks.rpc,
+    storage: { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: `https://files/${path}` } }), remove: vi.fn() }) },
+    from: () => {
+      // Every filter answers the chain itself; the old-pictures read is the one that ends in limit().
+      const chain: Record<string, unknown> = { then: (done: (value: unknown) => void) => done({ data: mocks.rows.recent }) };
+      for (const name of ["select", "in", "lt", "gt", "filter"]) chain[name] = () => chain;
+      chain.limit = async () => ({ data: [] });
+      chain.update = (fields: Record<string, unknown>) => ({ eq: async (_: string, id: string) => void mocks.updates.push({ id, fields: structuredClone(fields) }) });
+      return chain;
+    },
+  }),
+}));
+vi.mock("@/lib/buffer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/buffer")>()),
+  bufferAccount: async () => ({ organizationId: "o1", channels: ["instagram", "tiktok"].map((service) => ({ id: service, name: "portuguesewithtrevor", service, isDisconnected: false, isLocked: false })) }),
+  uploadAsset: mocks.uploadAsset,
+  createPost: mocks.createPost,
+  readPosts: mocks.readPosts,
+  takeCalls: () => 7,
+}));
+vi.mock("@/lib/auth/require-admin", () => ({ checkAdmin: mocks.checkAdmin }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+
+import { POST } from "@/app/api/social/route";
+import { POST as run } from "@/app/api/social/run/route";
+import { readResults, sendDue } from "@/lib/social-jobs";
+
+const post = {
+  id: "p1",
+  networks: ["instagram", "tiktok"],
+  pictures: ["p1/1.jpg", "p1/2.jpg"],
+  results: {},
+  caption: "Oi",
+  tags: [],
+  post_at: "2027-01-01T16:00:00Z",
+  content: { lesson: { id: "pix", title: "O Pix" }, hook: "Pay like a Brazilian" },
+};
+const claims = (...posts: unknown[]) => mocks.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_social_posts" ? posts : null, error: null }));
+const last = () => mocks.updates.at(-1)!.fields;
+
+beforeEach(() => vi.stubEnv("BUFFER_API_KEY", "k"));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+  mocks.updates.length = 0;
+});
+
+describe("sendDue", () => {
+  it("hands each picture over once and sends the post to every network", async () => {
+    claims(post);
+    expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
+    expect(mocks.uploadAsset).toHaveBeenCalledTimes(2);
+    expect(mocks.createPost.mock.calls[0][1]).toMatchObject({ channelId: "instagram", assets: [{ image: { id: "asset:1.jpg" } }, { image: { id: "asset:2.jpg" } }] });
+    expect(last()).toMatchObject({ status: "sent", results: { instagram: { id: "post:instagram" }, tiktok: { id: "post:tiktok" } } });
+    expect(mocks.rpc).toHaveBeenCalledWith("count_social_calls", { p_calls: 7 });
+  });
+
+  it("goes on when one network refuses, and never sends again where it already went", async () => {
+    claims({ ...post, results: { instagram: { id: "earlier", state: "scheduled" } } });
+    mocks.createPost.mockRejectedValueOnce(new Error("Buffer: no"));
+    expect(await sendDue("s")).toEqual({ sent: 0, failed: 1 });
+    expect(mocks.createPost).toHaveBeenCalledTimes(1);
+    expect(last()).toMatchObject({ status: "failed", results: { instagram: { id: "earlier" }, tiktok: { state: "error", error: "Buffer: no" } } });
+  });
+
+  it("sends nothing while Buffer isn't connected, and says so", async () => {
+    vi.stubEnv("BUFFER_API_KEY", "");
+    claims(post);
+    expect(await sendDue("s")).toEqual({ sent: 0, failed: 1 });
+    expect(mocks.createPost).not.toHaveBeenCalled();
+    expect(last()).toMatchObject({ results: { instagram: { error: "Buffer isn't connected yet." } } });
+  });
+});
+
+describe("readResults", () => {
+  it("saves each network's link and numbers, and marks a post it refused", async () => {
+    mocks.rows.recent = [{ id: "p1", status: "sent", results: { instagram: { id: "a", state: "scheduled" }, tiktok: { id: "b", state: "scheduled" } } }];
+    mocks.readPosts.mockResolvedValue(
+      new Map([
+        ["a", { id: "a", status: "sent", externalLink: "https://ig/1", error: null, metrics: [{ type: "views", value: 90 }] }],
+        ["b", { id: "b", status: "error", externalLink: null, error: { message: "Too long" }, metrics: null }],
+      ]),
+    );
+    expect(await readResults()).toEqual({ read: 2 });
+    expect(last()).toMatchObject({ status: "failed", results: { instagram: { state: "sent", link: "https://ig/1", metrics: { views: 90 } }, tiktok: { state: "error", error: "Too long" } } });
+  });
+});
+
+describe("the routes", () => {
+  const ask = (origin: string) => new Request("https://x/api/social", { method: "POST", headers: { origin }, body: JSON.stringify({ action: "connections" }) });
+  it("answers only Trevor, only from the site", async () => {
+    mocks.checkAdmin.mockResolvedValue({ ok: false, status: 403, error: "Admins only." });
+    expect((await POST(ask("https://elsewhere.com"))).status).toBe(403);
+    expect(mocks.checkAdmin).not.toHaveBeenCalled();
+    expect((await POST(ask("https://englishandportuguesewithtrevor.com"))).status).toBe(403);
+    mocks.checkAdmin.mockResolvedValue({ ok: true, adminId: "t" });
+    expect(await (await POST(ask("https://englishandportuguesewithtrevor.com"))).json()).toEqual({ instagram: "ok", tiktok: "ok", facebook: "Not connected in Buffer." });
+  });
+  it("runs only with the cron secret", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    const call = (secret: string) => run(new Request("https://x/api/social/run", { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify({ task: "send" }) }));
+    claims();
+    expect((await call("wrong")).status).toBe(401);
+    expect(await (await call("s3cret")).json()).toEqual({ sent: 0, failed: 0 });
+  });
+});

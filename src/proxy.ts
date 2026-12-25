@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
   // a notice instead of an error. Set MAINTENANCE_MODE=on in Vercel to turn it on.
   // The CRON_SECRET routes (reminders, alert and practice pushes) keep running.
   const { pathname } = request.nextUrl;
-  const isJob = pathname.startsWith("/api/cron/") || pathname === "/api/alerts/push" || pathname === "/api/practice/push";
+  const isJob = pathname.startsWith("/api/cron/") || pathname === "/api/alerts/push" || pathname === "/api/practice/push" || pathname === "/api/social/run";
   if (process.env.MAINTENANCE_MODE === "on" && !isJob) {
     return NextResponse.rewrite(new URL("/maintenance", request.url), {
       status: 503,

@@ -80,6 +80,8 @@ export const LIMITS = {
   /** Its suggestions: the words the student has, one a line, and room for six phrases. */
   saythisListChars: 4000,
   saythisListMaxTokens: 700,
+  /** The post maker: cover lines, captions and examples for one batch of posts (BATCH in social.ts). */
+  socialMaxTokens: 4000,
 };
 
 /** The most homework items a student has at once (the hub keeps to it too). */
@@ -95,9 +97,11 @@ export const HOMEWORK_MAX = 10;
  * 'homework' (the student hub, 2026-10-25) joined in 20261025120000_homework.sql,
  * 'lessonpage' (the hub's Lesson plan tab, 2026-12-04) in 20261204140000_ai_lessonpage.sql,
  * 'chatnote' (the lessons site's class chat, 2026-12-21) in 20261222120000_ai_chatnote.sql,
- * 'saythis' (the lessons site's Bubble, 2026-12-22) in 20261223120000_ai_saythis.sql.
+ * 'saythis' (the lessons site's Bubble, 2026-12-22) in 20261223120000_ai_saythis.sql,
+ * 'social' (the post maker, 2026-12-25; called by social-jobs.ts, not /api/ai)
+ * in 20261226120000_social_posts.sql.
  */
-export const POOL_FEATURES = ["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage", "chatnote", "saythis"] as const;
+export const POOL_FEATURES = ["writing", "story", "why", "classnote", "classplan", "homework", "lessonpage", "chatnote", "saythis", "social"] as const;
 
 export const LEVELS = ["A1", "A2", "B1", "B2"] as const;
 export type Level = (typeof LEVELS)[number];

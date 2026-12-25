@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { bufferAccount, channelFor, createPost, metadataFor, readPosts, takeCalls, uploadAsset, type Channel } from "@/lib/buffer";
+
+const channel = (over: Partial<Channel>): Channel => ({ id: "c", name: "englishwithtrevor", service: "instagram", isDisconnected: false, isLocked: false, ...over });
+const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+vi.stubGlobal("fetch", fetchMock);
+afterEach(() => fetchMock.mockReset());
+const sent = (i = 0) => JSON.parse(String(fetchMock.mock.calls[i][1].body));
+
+describe("channelFor", () => {
+  it("picks the Portuguese account when there are two", () => {
+    const pt = channel({ id: "pt", name: "portuguesewithtrevor" });
+    expect(channelFor("instagram", [channel({}), pt])).toBe(pt);
+  });
+  it("says what's wrong when there's no account it can use", () => {
+    expect(() => channelFor("tiktok", [channel({})])).toThrow("Not connected in Buffer.");
+    expect(() => channelFor("instagram", [channel({ isDisconnected: true })])).toThrow("Reconnect it there");
+    expect(() => channelFor("instagram", [channel({}), channel({ id: "d", name: "trevor2" })])).toThrow("more than one account");
+  });
+});
+
+describe("the Buffer calls", () => {
+  it("reads the organization's channels", async () => {
+    fetchMock.mockResolvedValueOnce(answer({ data: { account: { organizations: [{ id: "o1" }] } } })).mockResolvedValueOnce(answer({ data: { channels: [channel({})] } }));
+    expect(await bufferAccount("k")).toEqual({ organizationId: "o1", channels: [channel({})] });
+    expect(sent(1).variables).toEqual({ input: { organizationId: "o1" } });
+  });
+
+  it("waits for a file Buffer is still fetching", async () => {
+    fetchMock
+      .mockResolvedValueOnce(answer({ id: "a1", status: "processing" }, 202))
+      .mockResolvedValueOnce(answer({ data: { assets: { edges: [{ node: { id: "a1", status: "ready" } }] } } }));
+    expect(await uploadAsset("k", "o1", "https://x/1.jpg", "1.jpg", async () => {})).toBe("a1");
+  });
+
+  it("schedules a post that's still ahead and sends a late one now", async () => {
+    const post = { channelId: "c", text: "Oi", assets: [{ image: { id: "a1" } }], metadata: metadataFor("instagram", "T"), at: new Date("2027-01-01T17:00:00Z") };
+    fetchMock.mockImplementation(async () => answer({ data: { createPost: { post: { id: "p1" } } } }));
+    await createPost("k", post, new Date("2027-01-01T16:50:00Z"));
+    expect(sent(0).variables.input).toMatchObject({ mode: "customScheduled", dueAt: "2027-01-01T17:00:00.000Z", schedulingType: "automatic" });
+    await createPost("k", post, new Date("2027-01-01T17:05:00Z"));
+    expect(sent(1).variables.input.mode).toBe("shareNow");
+    expect(sent(1).variables.input.dueAt).toBeUndefined();
+  });
+
+  it("passes on Buffer's own reason for refusing", async () => {
+    fetchMock.mockResolvedValueOnce(answer({ data: { createPost: { message: "Text is too long" } } }));
+    await expect(createPost("k", { channelId: "c", text: "", assets: [], metadata: {}, at: new Date(0) })).rejects.toThrow("Buffer: Text is too long");
+  });
+
+  it("reads every page of the sent posts, and counts each request", async () => {
+    takeCalls();
+    const node = (id: string) => ({ node: { id, status: "sent", externalLink: null, error: null, metrics: null } });
+    fetchMock
+      .mockResolvedValueOnce(answer({ data: { posts: { edges: [node("p1")], pageInfo: { endCursor: "c1", hasNextPage: true } } } }))
+      .mockResolvedValueOnce(answer({ data: { posts: { edges: [node("p2")], pageInfo: { endCursor: "c2", hasNextPage: false } } } }));
+    expect([...(await readPosts("k", "o1", ["c"], new Date(0))).keys()]).toEqual(["p1", "p2"]);
+    expect(sent(1).variables.after).toBe("c1");
+    expect(takeCalls()).toBe(2);
+    expect(takeCalls()).toBe(0);
+  });
+
+  it("gives TikTok's photo posts their title", () => {
+    expect(metadataFor("tiktok", "x".repeat(100)).tiktok!.title).toHaveLength(90);
+  });
+});

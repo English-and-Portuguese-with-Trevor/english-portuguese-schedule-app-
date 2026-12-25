@@ -252,6 +252,132 @@ export type Database = {
           },
         ]
       }
+      social_calls: {
+        Row: {
+          calls: number
+          day: string
+        }
+        Insert: {
+          calls?: number
+          day?: string
+        }
+        Update: {
+          calls?: number
+          day?: string
+        }
+        Relationships: []
+      }
+      social_posts: {
+        Row: {
+          approved_at: string | null
+          caption: string
+          claimed_at: string | null
+          content: Json
+          created_at: string
+          id: string
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          networks: string[]
+          pictures: string[]
+          post_at: string
+          results: Json
+          status: "draft" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          tags: string[]
+          updated_at: string
+        }
+        Insert: {
+          approved_at?: string | null
+          caption: string
+          claimed_at?: string | null
+          content: Json
+          created_at?: string
+          id?: string
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          networks: string[]
+          pictures?: string[]
+          post_at: string
+          results?: Json
+          status?: "draft" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          tags?: string[]
+          updated_at?: string
+        }
+        Update: {
+          approved_at?: string | null
+          caption?: string
+          claimed_at?: string | null
+          content?: Json
+          created_at?: string
+          id?: string
+          kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          networks?: string[]
+          pictures?: string[]
+          post_at?: string
+          results?: Json
+          status?: "draft" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          tags?: string[]
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      social_refs: {
+        Row: {
+          comments: number | null
+          created_at: string
+          creator: string
+          id: string
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          likes: number | null
+          network: string
+          note: string
+          url: string
+          views: number | null
+        }
+        Insert: {
+          comments?: number | null
+          created_at?: string
+          creator: string
+          id?: string
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          likes?: number | null
+          network: string
+          note?: string
+          url: string
+          views?: number | null
+        }
+        Update: {
+          comments?: number | null
+          created_at?: string
+          creator?: string
+          id?: string
+          kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          likes?: number | null
+          network?: string
+          note?: string
+          url?: string
+          views?: number | null
+        }
+        Relationships: []
+      }
+      social_settings: {
+        Row: {
+          auto_draft: boolean
+          id: boolean
+          networks: string[]
+          plan: Json
+        }
+        Insert: {
+          auto_draft?: boolean
+          id?: boolean
+          networks?: string[]
+          plan?: Json
+        }
+        Update: {
+          auto_draft?: boolean
+          id?: boolean
+          networks?: string[]
+          plan?: Json
+        }
+        Relationships: []
+      }
       site_files: {
         Row: {
           body: Json
@@ -626,6 +752,18 @@ export type Database = {
       claim_alert_pushes: {
         Args: { p_secret: string }
         Returns: Json
+      }
+      count_social_calls: {
+        Args: { p_calls: number }
+        Returns: undefined
+      }
+      social_resources: {
+        Args: never
+        Returns: Json
+      }
+      claim_social_posts: {
+        Args: { p_secret: string }
+        Returns: Database["public"]["Tables"]["social_posts"]["Row"][]
       }
       claim_practice_pushes: {
         Args: { p_secret: string }

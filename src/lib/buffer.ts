@@ -1,0 +1,161 @@
+import type { Network } from "@/lib/social";
+
+/**
+ * Buffer, the scheduling service that publishes to Trevor's accounts (its API:
+ * developers.buffer.com, read 2026-12-25). One key (BUFFER_API_KEY, in Vercel)
+ * covers every network he connects there; it's a TikTok, YouTube and Meta
+ * partner, so none of those needs an app of our own. TikTok refuses apps that
+ * only post to their maker's account, so there's no direct way in for it.
+ */
+
+const API = "https://api.buffer.com";
+const UPLOADS = "https://uploads.buffer.com/uploads/url";
+
+/** Requests made since the last takeCalls(), for the admin board's tracker: the free plan allows 3,000 in 30 days. */
+let calls = 0;
+export function takeCalls() {
+  const made = calls;
+  calls = 0;
+  return made;
+}
+
+export type Channel = { id: string; name: string; service: string; isDisconnected: boolean; isLocked: boolean };
+export type Metric = { type: string; value: number };
+
+async function gql<T>(key: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  calls += 1;
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await res.json().catch(() => null)) as { data?: T; errors?: { message: string }[] } | null;
+  if (!res.ok || body?.errors?.length || !body?.data) throw new Error(`Buffer: ${body?.errors?.[0]?.message ?? `answered ${res.status}`}`);
+  return body.data;
+}
+
+/** The connected accounts, and the organization they're in. */
+export async function bufferAccount(key: string): Promise<{ organizationId: string; channels: Channel[] }> {
+  const { account } = await gql<{ account: { organizations: { id: string }[] } }>(key, "query { account { organizations { id } } }");
+  const organizationId = account.organizations[0]?.id;
+  if (!organizationId) throw new Error("Buffer: the account has no organization.");
+  const { channels } = await gql<{ channels: Channel[] }>(
+    key,
+    "query ($input: ChannelsInput!) { channels(input: $input) { id name service isDisconnected isLocked } }",
+    { input: { organizationId } },
+  );
+  return { organizationId, channels };
+}
+
+/**
+ * The account to post to on one network: the only one there, or with several
+ * (he has an English and a Portuguese Instagram) the one whose name says
+ * "portuguese". Throws a line Trevor can act on.
+ */
+export function channelFor(network: Network, channels: Channel[]): Channel {
+  const there = channels.filter((c) => c.service === network);
+  const pick = there.length > 1 ? there.find((c) => /portugu/i.test(c.name)) : there[0];
+  if (!there.length) throw new Error("Not connected in Buffer.");
+  if (!pick) throw new Error("Buffer has more than one account here, and none is named Portuguese.");
+  if (pick.isDisconnected) throw new Error("Buffer lost this account. Reconnect it there.");
+  if (pick.isLocked) throw new Error("Buffer's plan has this account locked.");
+  return pick;
+}
+
+/** Hands Buffer a public file; answers its asset id once it's ready to attach. */
+export async function uploadAsset(key: string, organizationId: string, url: string, filename: string, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<string> {
+  calls += 1;
+  const res = await fetch(UPLOADS, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, Prefer: "wait=30" },
+    body: JSON.stringify({ url, metadata: { filename, organizationId } }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const asset = (await res.json().catch(() => null)) as { id?: string; status?: string } | null;
+  if (!res.ok || !asset?.id) throw new Error(`Buffer didn't take the file (${res.status}).`);
+  let status = asset.status;
+  for (let pause = 5_000; status === "processing" && pause <= 20_000; pause *= 2) {
+    await wait(pause);
+    const { assets } = await gql<{ assets: { edges: { node: { id: string; status: string } }[] } }>(
+      key,
+      "query ($input: AssetsInput!) { assets(input: $input) { edges { node { id status } } } }",
+      { input: { organizationId, ids: [asset.id] } },
+    );
+    status = assets.edges[0]?.node.status;
+  }
+  if (status !== "ready") throw new Error("Buffer is still working on the file.");
+  return asset.id;
+}
+
+/** Each network's own fields. TikTok shows a photo post's title apart from its text (90 characters at most). */
+export function metadataFor(network: Network, title: string) {
+  switch (network) {
+    case "instagram":
+      return { instagram: { type: "post", shouldShareToFeed: true } };
+    case "facebook":
+      return { facebook: { type: "post" } };
+    case "tiktok":
+      return { tiktok: { title: title.slice(0, 90) } };
+  }
+}
+
+const CREATE = `mutation ($input: CreatePostInput!) {
+  createPost(input: $input) {
+    ... on PostActionSuccess { post { id } }
+    ... on MutationError { message }
+  }
+}`;
+
+/** Sends one post to one account, at `at` when that's still ahead, else now. Answers Buffer's post id. */
+export async function createPost(
+  key: string,
+  post: { channelId: string; text: string; assets: { image: { id: string } }[]; metadata: unknown; at: Date },
+  now = new Date(),
+): Promise<string> {
+  const ahead = post.at.getTime() - now.getTime() > 60_000;
+  const { createPost: made } = await gql<{ createPost: { post?: { id: string }; message?: string } }>(key, CREATE, {
+    input: {
+      channelId: post.channelId,
+      text: post.text,
+      schedulingType: "automatic",
+      ...(ahead ? { mode: "customScheduled", dueAt: post.at.toISOString() } : { mode: "shareNow" }),
+      assets: post.assets,
+      metadata: post.metadata,
+    },
+  });
+  if (!made.post) throw new Error(`Buffer: ${made.message ?? "refused the post"}`);
+  return made.post.id;
+}
+
+export type SentPost = {
+  id: string;
+  status: string;
+  externalLink: string | null;
+  error: { message: string } | null;
+  metrics: Metric[] | null;
+};
+
+const POSTS = `query ($first: Int, $after: String, $input: PostsInput!) {
+  posts(first: $first, after: $after, input: $input) {
+    edges { node { id status externalLink error { message } metrics { type value } } }
+    pageInfo { endCursor hasNextPage }
+  }
+}`;
+
+/** Every post since `since` that went out or was refused, with its link and numbers: a hundred a request. */
+export async function readPosts(key: string, organizationId: string, channelIds: string[], since: Date): Promise<Map<string, SentPost>> {
+  const found = new Map<string, SentPost>();
+  let after: string | null = null;
+  for (let page = 0; page < 6; page++) {
+    const { posts }: { posts: { edges: { node: SentPost }[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } } } = await gql(key, POSTS, {
+      first: 100,
+      after,
+      input: { organizationId, filter: { status: ["sent", "error"], channelIds, startDate: since.toISOString() } },
+    });
+    for (const { node } of posts.edges) found.set(node.id, node);
+    if (!posts.pageInfo.hasNextPage) break;
+    after = posts.pageInfo.endCursor;
+  }
+  return found;
+}
