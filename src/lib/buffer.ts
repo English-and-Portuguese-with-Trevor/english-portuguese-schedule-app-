@@ -19,7 +19,7 @@ export function takeCalls() {
   return made;
 }
 
-export type Channel = { id: string; name: string; service: string; isDisconnected: boolean; isLocked: boolean };
+export type Channel = { id: string; name: string; service: string; type?: string; isDisconnected: boolean; isLocked: boolean };
 export type Metric = { type: string; value: number };
 
 async function gql<T>(key: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
@@ -42,7 +42,7 @@ export async function bufferAccount(key: string): Promise<{ organizationId: stri
   if (!organizationId) throw new Error("Buffer: the account has no organization.");
   const { channels } = await gql<{ channels: Channel[] }>(
     key,
-    "query ($input: ChannelsInput!) { channels(input: $input) { id name service isDisconnected isLocked } }",
+    "query ($input: ChannelsInput!) { channels(input: $input) { id name service type isDisconnected isLocked } }",
     { input: { organizationId } },
   );
   return { organizationId, channels };

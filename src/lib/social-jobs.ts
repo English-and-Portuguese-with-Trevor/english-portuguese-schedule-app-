@@ -233,21 +233,27 @@ export async function readResults(): Promise<{ read: number }> {
   return { read };
 }
 
-/** Which networks Buffer can post to right now, for the page: "ok" or the line that says what's missing. */
-export async function connections(networks: readonly Network[]): Promise<Record<string, string>> {
+/**
+ * Which networks Buffer can post to right now, for the page: "ok" or the line
+ * that says what's missing, and under `accounts` the name of the account each
+ * one posts to, so Trevor sees it's the right one.
+ */
+export async function connections(networks: readonly Network[]) {
+  const answers: Record<string, string> = {};
+  const accounts: Record<string, string> = {};
   const key = process.env.BUFFER_API_KEY;
-  if (!key) return Object.fromEntries(networks.map((network) => [network, "Not connected yet."]));
-  const account = await bufferAccount(key).catch(message);
-  await countCalls(createServerJobClient());
-  return Object.fromEntries(
-    networks.map((network) => {
-      if (typeof account === "string") return [network, account];
-      try {
-        channelFor(network, account.channels);
-        return [network, "ok"];
-      } catch (err) {
-        return [network, message(err)];
-      }
-    }),
-  );
+  const account = key ? await bufferAccount(key).catch(message) : "Not connected yet.";
+  if (key) await countCalls(createServerJobClient());
+  // Names only, never the key: the log shows what Buffer has when a connection looks wrong.
+  console.info("[social] Buffer:", typeof account === "string" ? account : account.channels.map((c) => `${c.service} ${c.type} ${c.name}${c.isDisconnected ? " (disconnected)" : ""}${c.isLocked ? " (locked)" : ""}`).join(", ") || "no channels");
+  for (const network of networks) {
+    try {
+      if (typeof account === "string") throw new Error(account);
+      accounts[network] = channelFor(network, account.channels).name;
+      answers[network] = "ok";
+    } catch (err) {
+      answers[network] = message(err);
+    }
+  }
+  return { ...answers, accounts };
 }

@@ -117,7 +117,12 @@ describe("the routes", () => {
     expect(mocks.checkAdmin).not.toHaveBeenCalled();
     expect((await POST(ask("https://englishandportuguesewithtrevor.com"))).status).toBe(403);
     mocks.checkAdmin.mockResolvedValue({ ok: true, adminId: "t" });
-    expect(await (await POST(ask("https://englishandportuguesewithtrevor.com"))).json()).toEqual({ instagram: "ok", tiktok: "ok", facebook: "Not connected in Buffer." });
+    expect(await (await POST(ask("https://englishandportuguesewithtrevor.com"))).json()).toEqual({
+      instagram: "ok",
+      tiktok: "ok",
+      facebook: "Not connected in Buffer.",
+      accounts: { instagram: "portuguesewithtrevor", tiktok: "portuguesewithtrevor" },
+    });
   });
   it("runs only with the cron secret", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret");
