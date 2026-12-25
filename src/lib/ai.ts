@@ -80,8 +80,9 @@ export const LIMITS = {
   /** Its suggestions: the words the student has, one a line, and room for six phrases. */
   saythisListChars: 4000,
   saythisListMaxTokens: 700,
-  /** The post maker: cover lines, captions and examples for one batch of posts (BATCH in social.ts). */
-  socialMaxTokens: 4000,
+  /** The post maker: a lesson's text as the writer gets it, and room for one batch of posts, slides and page included (BATCH in social.ts). */
+  socialLessonChars: 11_000,
+  socialMaxTokens: 8000,
 };
 
 /** The most homework items a student has at once (the hub keeps to it too). */

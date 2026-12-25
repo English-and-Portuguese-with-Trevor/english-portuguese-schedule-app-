@@ -1,112 +1,72 @@
 import { describe, expect, it } from "vitest";
 
-import { type Card, type Earlier, finish, hasName, type Kind, type Lesson, type Material, openings, parseSocial, pickSources, type Plan, present, socialMessage, textFor, usableCards } from "@/lib/social";
+import { type Earlier, finish, FIRST_LESSONS, hasName, type Kind, type Lesson, openings, parsePosts, pickTopics, type Plan, socialMessage, socialPrompt, textFor, type Topic } from "@/lib/social";
 
-const cards = (prefix: string, n = 7): Card[] => Array.from({ length: n }, (_, i) => ({ front: `o ${prefix} ${i}`, back: `${prefix} meaning ${i}`, example: i % 2 ? `Um exemplo ${i}.` : null }));
-const lesson = (id: string, title: string): Lesson => ({ id, title, deck: `pt-lesson-${id}` });
-const material: Material = {
-  lessons: [lesson("cafezinho", "O Cafezinho — Coffee Time"), lesson("pix", "O Pix"), lesson("short", "Too few"), lesson("ar", "Regular -AR Verbs")],
-  decks: new Map([
-    ["pt-lesson-cafezinho", [...cards("café"), { front: "o produtor", back: "a producer", example: "O Brasil é o maior produtor de café do mundo." }, { front: "Como você gosta do seu café?", back: "How do you like your coffee?" }]],
-    ["pt-lesson-pix", cards("pix")],
-    ["pt-lesson-short", cards("x", 3)],
-    ["pt-lesson-ar", [{ front: "falar", back: "to speak", example: "Eu falo português." }, { front: "estar", back: "to be", example: "Eu estou aqui." }]],
-  ]),
+const lesson = (id: string, title = id): Lesson => ({ id, title, deck: `pt-lesson-${id}` });
+const material = {
+  lessons: [...FIRST_LESSONS.map((id) => lesson(id)), lesson("review-ar-er-ir"), lesson("ser-estar", "Ser vs. Estar — To Be"), lesson("pix"), lesson("cafezinho"), lesson("weather"), lesson("texting"), lesson("family")],
   expressions: [
-    { front: "bora", back: "let's go (short for 'embora')" },
+    { front: "bora", back: "let's go" },
     { front: "encher o saco", back: "to annoy someone" },
   ],
-  names: ["Stephen"],
 };
 const at = new Date("2027-01-04T16:00:00Z");
-const one = (kind: Kind, earlier: Earlier[] = [], from = material) => pickSources([{ at, kind }], from, earlier, () => 0.4)[0];
+const WEEK: Kind[] = ["verb", "mistake", "words", "choice", "expression", "quiz", "verb", "meaning", "words", "fill", "culture", "mistake", "question", "expression", "choice", "review"];
+const topic: Topic = { kind: "mistake", lesson: { id: "ar", title: "-AR" } };
 
-describe("usableCards", () => {
-  it("keeps short whole words, and drops blanks, pairs, endings and long lines", () => {
-    const kept = usableCards([
-      { front: "o cafezinho", back: "a small coffee", example: "Vamos tomar um cafezinho?" },
-      { front: "o pai / a mãe", back: "father / mother" },
-      { front: "-inho", back: "little" },
-      { front: "fazer → fez", back: "did" },
-      { front: "Com licença, onde fica...?", back: "Excuse me, where is...?" },
-      { front: "O que você faria se ganhasse na loteria?", back: "What would you do if you won the lottery?" },
-    ]);
-    expect(kept).toEqual([{ pt: "o cafezinho", en: "a small coffee", example: "Vamos tomar um cafezinho?" }]);
+// The prompt's own example is what a right answer looks like.
+const example = () => JSON.parse(/\{"title":.*\}/.exec(socialPrompt())![0]);
+
+describe("pickTopics", () => {
+  it("takes at least half the week from the first lessons, all taking turns, and never a review lesson", () => {
+    const topics = pickTopics(WEEK.map((kind) => ({ at, kind })), material, []);
+    const early = topics.filter((t) => FIRST_LESSONS.includes(t.lesson.id)).map((t) => t.lesson.id);
+    expect(early.length).toBeGreaterThanOrEqual(8);
+    expect(topics.some((t) => t.lesson.id.startsWith("review"))).toBe(false);
+    expect(topics[10].lesson.id).toBe("cafezinho");
+    expect(topics.at(-1)).toEqual({ kind: "review", lesson: { id: "", title: "A semana" } });
+    expect(topics[4].card!.front).toBe("bora");
   });
-});
-
-describe("present", () => {
-  it("makes a regular verb's table and leaves the others alone", () => {
-    expect(present("morar")!.map(([, form]) => form)).toEqual(["moro", "mora", "moramos", "moram"]);
-    expect(present("vender")!.map(([, form]) => form)).toEqual(["vendo", "vende", "vendemos", "vendem"]);
-    expect(present("dividir")!.map(([, form]) => form)).toEqual(["divido", "divide", "dividimos", "dividem"]);
-    for (const verb of ["estar", "fazer", "conhecer", "dirigir", "passear", "dormir", "proteger", "eu falo"]) expect(present(verb)).toBeNull();
-  });
-});
-
-describe("pickSources", () => {
-  it("makes each type from Trevor's own cards", () => {
-    const words = one("words");
-    expect(words.content.items).toHaveLength(5);
-    for (const item of words.content.items) expect([...material.decks.values()].flat().some((c) => c.front === item.pt && c.back === item.en)).toBe(true);
-    const quiz = one("quiz").content.quiz!;
-    expect(new Set(quiz.options).size).toBe(3);
-    expect(quiz.options).toContain(quiz.answer);
-    expect(one("fill").content.quiz).toMatchObject({ ask: "Eu ___ português.", answer: "falo" });
-    expect(one("verb").content).toMatchObject({ key: "verb:falar", forms: [["eu", "falo"], ["você, ele, ela", "fala"], ["nós", "falamos"], ["vocês, eles, elas", "falam"]] });
-    expect(one("culture").content.items[0].example).toBe("O Brasil é o maior produtor de café do mundo.");
-    expect(one("question").content.items[0].pt).toBe("Como você gosta do seu café?");
-    expect(one("expression").content.items).toEqual([{ pt: "bora", en: "let's go" }]);
-  });
-
-  it("takes what was used longest ago, and no lesson twice in a batch while there are others", () => {
-    const used = (key: string): Earlier => ({ kind: "words", post_at: "2026-12-01T16:00:00Z", content: { key, items: [] } });
-    expect(one("words", [used("words:pix")]).content.lesson).toEqual({ id: "cafezinho", title: "O Cafezinho" });
-    expect(one("words", [used("words:cafezinho"), used("words:pix")]).content.lesson.id).toBe("pix");
-    const [first, second] = pickSources([{ at, kind: "words" }, { at, kind: "quiz" }], material, []);
-    expect(first.content.lesson.id).not.toBe(second.content.lesson.id);
-  });
-
-  it("reviews the week before it, or gives its place to a word list when there's too little", () => {
-    const post = (i: number): Earlier => ({ kind: "quiz", post_at: new Date(at.getTime() - (i + 1) * 86_400_000).toISOString(), content: { key: `quiz:${i}`, items: [{ pt: `o dia ${i}`, en: `day ${i}`, example: "x" }] } });
-    const review = one("review", Array.from({ length: 9 }, (_, i) => post(i)));
-    expect(review.kind).toBe("review");
-    expect(review.content.items).toHaveLength(6);
-    expect(review.content.items[0]).toEqual({ pt: "o dia 0", en: "day 0" });
-    expect(one("review").kind).toBe("words");
-  });
-
-  it("never uses a card with a student's name", () => {
-    expect(hasName("O Stephen gosta de café.", ["Stephen"])).toBe(true);
-    expect(hasName("Eu tenho tempo.", ["Tim"])).toBe(false);
-    const from = { ...material, decks: new Map(material.decks).set("pt-lesson-ar", [{ front: "falar", back: "to speak", example: "O Stephen fala português." }]) };
-    // No sentence left to complete, so a word list takes its place.
-    expect(one("fill", [], from).kind).toBe("words");
+  it("goes to the lesson with the fewest posts so far", () => {
+    const used = (id: string): Earlier => ({ kind: "quiz", post_at: "2026-12-01T16:00:00Z", content: { lesson: { id, title: id } } });
+    const earlier = FIRST_LESSONS.filter((id) => id !== "er").map(used);
+    expect(pickTopics([{ at, kind: "quiz" }], material, earlier)[0].lesson.id).toBe("er");
   });
 });
 
 describe("the AI's part", () => {
-  it("sends only the lesson and its words", () => {
-    expect(socialMessage([one("fill")])).toBe(
-      'Post 1, a quiz: complete the sentence, from the lesson "Regular -AR Verbs":\n- falar = to speak (Eu falo português.)\nIt asks: Eu ___ português. Options: ' + one("fill").content.quiz!.options.join(" / ") + ". Answer: falo",
-    );
+  it("sends the lesson's text and what earlier posts taught", () => {
+    const message = socialMessage([topic, { kind: "expression", lesson: { id: "", title: "" }, card: { front: "bora", back: "let's go" } }], (id) => `text of ${id}`, (t) => (t.lesson.id ? ["Não: before the verb"] : []));
+    expect(message).toContain('From the lesson "-AR":\n<lesson>\ntext of ar\n</lesson>\nEarlier posts already taught:\n- Não: before the verb');
+    expect(message).toContain("Post 2, an expression");
+    expect(message).toContain("The expression: bora = let's go");
   });
-
-  it("reads the array, cleans the tags and leaves a gap for an incomplete post", () => {
-    const reply = `Here: [{"hook":"5 words","caption":"Say  this.","tags":["#Learn Portuguese","português"],"example":"Não.","example_en":""},{"hook":"x"},{"hook":"Bora?","caption":"Go.","tags":[],"example":"Bora ao cinema?","example_en":"Shall we go to the movies?"},{"hook":"Bora?","caption":"Go.","tags":[]}]`;
-    expect(parseSocial(reply, [{ kind: "words" }, { kind: "quiz" }, { kind: "expression" }, { kind: "expression" }])).toEqual([
-      { hook: "5 words", caption: "Say this.", tags: ["learnportuguese", "português"] },
-      null,
-      { hook: "Bora?", caption: "Go.", tags: [], example: "Bora ao cinema?", exampleEn: "Shall we go to the movies?" },
-      null,
-    ]);
-    expect(parseSocial("Sorry, no.", [{ kind: "words" }])).toEqual([null]);
+  it("reads a whole post back, with the last slide's words in rows", () => {
+    const [post] = parsePosts(`Here: ${JSON.stringify([example()])}`, [topic]);
+    expect(post!.slides).toHaveLength(5);
+    expect(post!.slides[4].turn!.chips).toEqual([["em casa", "no trabalho"], ["na escola"]]);
+    expect(finish(topic, post!)).toMatchObject({ key: "mistake:ar:Em + a = na", title: "Em + a = na", hook: "One of these is wrong" });
   });
-
-  it("puts the AI's words around the card, never over it", () => {
-    const done = finish(one("culture"), { hook: "Coffee", caption: "", tags: [], exampleEn: "Brazil grows the most coffee." });
-    expect(done.hook).toBe("Coffee");
-    expect(done.items[0]).toEqual({ pt: "o produtor", en: "a producer", example: "O Brasil é o maior produtor de café do mundo.", exampleEn: "Brazil grows the most coffee." });
+  it("leaves out a post that's incomplete, breaks a rule or names a student", () => {
+    const wrong = (change: (post: ReturnType<typeof example>) => void) => {
+      const post = example();
+      change(post);
+      return parsePosts(JSON.stringify([post]), [topic], ["Stephen"])[0];
+    };
+    expect(wrong(() => {})).not.toBeNull();
+    expect(wrong((p) => p.slides[0].blocks.push({ kind: "video" }))).toBeNull();
+    expect(wrong((p) => (p.slides[1].blocks[1].text = "x".repeat(200)))).toBeNull();
+    expect(wrong((p) => delete p.slides[4].turn)).toBeNull();
+    expect(wrong((p) => (p.page.quiz[0].answer = 3))).toBeNull();
+    expect(wrong((p) => p.page.quiz.pop())).toBeNull();
+    expect(wrong((p) => (p.caption = "Onde tu mora?"))).toBeNull();
+    expect(wrong((p) => (p.caption = "Go to https://x.com"))).toBeNull();
+    expect(wrong((p) => (p.caption = "O Stephen está na praia."))).toBeNull();
+    expect(parsePosts("Sorry, no.", [topic])).toEqual([null]);
+  });
+  it("knows a name from a word", () => {
+    expect(hasName("I will go.", ["Will"])).toBe(false);
+    expect(hasName("Ask Will.", ["will"])).toBe(true);
   });
 });
 
@@ -127,10 +87,11 @@ describe("openings", () => {
 });
 
 describe("textFor", () => {
-  const post = { caption: "Say this.", tags: ["portuguese"], lesson: { id: "pix", title: "O Pix" } };
-  it("puts the lesson's link only where it can be tapped", () => {
-    expect(textFor("facebook", post)).toBe("Say this.\n\nFull lesson, O Pix: https://englishandportuguesewithtrevor.com/lessons/a/pix/\n\n#portuguese");
-    expect(textFor("instagram", post)).toBe("Say this.\n\nFull lesson: O Pix, at englishandportuguesewithtrevor.com\n\n#portuguese");
-    expect(textFor("tiktok", { ...post, lesson: { id: "", title: "Expressões" } })).toContain("More Portuguese at englishandportuguesewithtrevor.com");
+  const post = { id: "1a2b3c4d-0000", caption: "Say this.", tags: ["portuguese"], lesson: { id: "pix", title: "O Pix" }, page: true };
+  it("sends each network's readers to the free page the way they can get there", () => {
+    expect(textFor("facebook", post)).toBe("Say this.\n\nPractice this one free: https://englishandportuguesewithtrevor.com/links/#/p/1a2b3c4d\n\n#portuguese");
+    expect(textFor("instagram", post)).toBe("Say this.\n\nPractice this one free: link in bio\n\n#portuguese");
+    expect(textFor("tiktok", post)).toContain("Practice this one free: englishandportuguesewithtrevor.com/links\n");
+    expect(textFor("instagram", { ...post, page: false })).toContain("More Portuguese at englishandportuguesewithtrevor.com");
   });
 });

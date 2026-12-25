@@ -11,8 +11,8 @@ import { createClient } from "@/lib/supabase/server";
 // from here: only pg_cron's run sends, and only posts he approved.
 const SITE_ORIGIN = "https://englishandportuguesewithtrevor.com";
 
-// A week's drafts are two or three AI calls side by side, each under a minute.
-export const maxDuration = 180;
+// A week's drafts are eight or nine AI calls side by side, then the review's.
+export const maxDuration = 300;
 
 const CORS = {
   "Access-Control-Allow-Origin": SITE_ORIGIN,

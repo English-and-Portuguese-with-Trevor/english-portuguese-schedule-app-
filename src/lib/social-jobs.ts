@@ -14,14 +14,15 @@ import {
   type Lesson,
   type Network,
   openings,
-  parseSocial,
-  pickSources,
+  parsePosts,
+  pickTopics,
   type Plan,
   type PostText,
   socialMessage,
   socialPrompt,
-  type Source,
   textFor,
+  type Topic,
+  type Written,
 } from "@/lib/social";
 import type { Json } from "@/lib/supabase/database.types";
 
@@ -48,18 +49,19 @@ async function countCalls(db: Db) {
 }
 
 /**
- * Writes the next week of drafts, one for each opening in Trevor's plan: his
- * own cards from released Portuguese lessons, and the AI for the words around
- * them, under the same switch and tools pool as his other AI helpers.
+ * Writes the next week of drafts, one for each opening in Trevor's plan: each
+ * takes one point from one of his released Portuguese lessons, under the same
+ * switch and tools pool as his other AI helpers.
  */
 export async function draftPosts(adminId?: string): Promise<{ made: number }> {
   const db = createServerJobClient();
-  const [{ data: settings }, { data: posts }, { data: ai }, { data: profiles }, lessons] = await Promise.all([
+  const [{ data: settings }, { data: posts }, { data: ai }, { data: profiles }, lessons, free] = await Promise.all([
     db.from("social_settings").select("*").eq("id", true).single(),
     db.from("social_posts").select("kind, content, post_at, status").order("post_at", { ascending: false }).limit(400),
     db.from("ai_settings").select("enabled, tools_cap").eq("id", true).single(),
     db.from("profiles").select("id, role, full_name").order("created_at"),
     siteFile<Lesson[]>("lessons"),
+    siteFile<Record<string, { text: string }>>("free-lessons"),
   ]);
   const admin = adminId ?? profiles?.find((profile) => profile.role === "admin")?.id;
   if (!settings || !posts || !ai || !profiles || !admin) throw new Error("The post maker isn't set up in the database yet.");
@@ -70,7 +72,7 @@ export async function draftPosts(adminId?: string): Promise<{ made: number }> {
   const plan = settings.plan as unknown as Plan;
   const week = plan.reduce((sum, day) => sum + day.length, 0);
   const kept = posts.filter((post) => post.status !== "skipped");
-  const slots = openings(new Date(), plan, kept.map((post) => new Date(post.post_at)), Math.min(week, 3 * BATCH));
+  const slots = openings(new Date(), plan, kept.map((post) => new Date(post.post_at)), Math.min(week, 24));
   if (!slots.length) throw new Error("Your weekly plan has no open times.");
 
   const conversation = crypto.randomUUID();
@@ -79,41 +81,63 @@ export async function draftPosts(adminId?: string): Promise<{ made: number }> {
   if (!spend) throw new Error("Couldn't read the AI spend.");
   if (Number(spend.pool_cost) >= Number(ai.tools_cap)) throw new Error("The tools pool is used up. Raise it on the AI tab.");
 
-  const { data: rows, error: unread } = await db.from("decks").select("id, cards").eq("is_public", true).in("id", [...portuguese.map((lesson) => lesson.deck!), ...EXPRESSION_DECKS]);
-  if (unread) throw new Error(`Couldn't read the flashcards: ${unread.message}`);
-  const decks = new Map(rows.map((deck) => [deck.id, (deck.cards ?? []) as unknown as Card[]]));
+  const [{ data: rows, error: unread }, { data: paid, error: untold }] = await Promise.all([
+    db.from("decks").select("cards").eq("is_public", true).in("id", EXPRESSION_DECKS),
+    db.from("lesson_content").select("id, text").in("id", portuguese.map((lesson) => lesson.id)),
+  ]);
+  if (unread || untold) throw new Error(`Couldn't read the lessons: ${(unread ?? untold)!.message}`);
+  const texts = new Map([...paid.map((row) => [row.id, row.text ?? ""] as const), ...Object.entries(free ?? {}).map(([id, lesson]) => [id, lesson.text] as const)]);
   const names = profiles.filter((profile) => profile.role !== "admin").flatMap((profile) => profile.full_name?.trim().split(/\s+/)[0] || []);
-  const sources = pickSources(slots, { lessons: portuguese, decks, expressions: EXPRESSION_DECKS.flatMap((id) => decks.get(id) ?? []), names }, posts as unknown as Earlier[]);
+  const earlier = posts as unknown as Earlier[];
+  const topics = pickTopics(slots, { lessons: portuguese.filter((lesson) => texts.get(lesson.id)), expressions: rows.flatMap((deck) => (deck.cards ?? []) as unknown as Card[]) }, earlier);
 
-  const model = modelFor(spend.period_cost);
+  const about = ({ content }: { content: Earlier["content"] }) => (content.page ? `${content.title}: ${content.page.point}` : (content.key ?? ""));
+  const turn = { user_id: admin, conversation_id: conversation, model: modelFor(spend.period_cost) };
   const client = new Anthropic({ maxRetries: 0, timeout: 120_000 });
-  const batches = Array.from({ length: Math.ceil(sources.length / BATCH) }, (_, i) => sources.slice(i * BATCH, (i + 1) * BATCH));
-  const answers = await Promise.all(batches.map((batch) => writeBatch(db, client, batch, { user_id: admin, conversation_id: conversation, model })));
-
-  const drafts = answers.flat().map((words, i) =>
-    words
-      ? {
-          kind: sources[i].kind,
-          content: finish(sources[i], words) as unknown as Json,
-          caption: words.caption,
-          tags: words.tags,
-          networks: settings.networks,
-          post_at: slots[i].at.toISOString(),
-        }
-      : null,
+  const written: (Written | null)[] = topics.map(() => null);
+  const write = (chosen: number[], taught: (topic: Topic) => string[]) =>
+    Promise.all(
+      Array.from({ length: Math.ceil(chosen.length / BATCH) }, async (_, n) => {
+        const batch = chosen.slice(n * BATCH, (n + 1) * BATCH);
+        const list = batch.map((i) => topics[i]);
+        const message = socialMessage(list, (id) => texts.get(id)!.slice(0, LIMITS.socialLessonChars), taught);
+        const answers = await writeBatch(db, client, message, list, names, turn);
+        batch.forEach((i, k) => (written[i] = answers[k]));
+      }),
+    );
+  const each = topics.map((_, i) => i);
+  await write(
+    each.filter((i) => topics[i].kind !== "review"),
+    ({ lesson }) => (lesson.id ? earlier.filter((post) => post.content.lesson?.id === lesson.id).slice(0, 12).map(about) : []),
   );
-  const ready = drafts.filter((draft) => draft !== null);
+  // The review last: it looks back at the week the others make.
+  for (const i of each.filter((i) => topics[i].kind === "review")) {
+    const at = slots[i].at.getTime();
+    const before = [
+      ...topics.flatMap((topic, k) => (written[k] ? [{ at: slots[k].at.getTime(), line: `${written[k].title}: ${written[k].page.point}` }] : [])),
+      ...earlier.filter((post) => post.content.page).map((post) => ({ at: new Date(post.post_at).getTime(), line: about(post) })),
+    ].filter((post) => post.at < at && at - post.at < 7 * DAY);
+    // Too little that week to look back at: a quiz from a lesson instead.
+    if (before.length < 5) topics[i] = { ...pickTopics([{ at: slots[i].at, kind: "quiz" }], { lessons: portuguese.filter((lesson) => texts.get(lesson.id)), expressions: [] }, earlier)[0] };
+    await write([i], () => before.map((post) => post.line));
+  }
+
+  const ready = topics.flatMap((topic, i) => {
+    const words = written[i];
+    if (!words) return [];
+    return [{ kind: topic.kind, content: finish(topic, words) as unknown as Json, caption: words.caption, tags: words.tags, networks: settings.networks, post_at: slots[i].at.toISOString() }];
+  });
   if (!ready.length) throw new Error("The AI didn't answer. Try again in a minute.");
   const { error } = await db.from("social_posts").insert(ready);
   if (error) throw new Error(error.message);
   return { made: ready.length };
 }
 
-/** One AI call for up to BATCH posts; nulls when it failed, so the other batch's drafts still count. */
-async function writeBatch(db: Db, client: Anthropic, batch: Source[], turn: { user_id: string; conversation_id: string; model: string }) {
-  const row = { ...turn, feature: "social", scene: "posts", student: `(${batch.length} posts)` };
+/** One AI call for up to BATCH posts; nulls when it failed, so the other batches' drafts still count. */
+async function writeBatch(db: Db, client: Anthropic, content: string, topics: Topic[], names: string[], turn: { user_id: string; conversation_id: string; model: string }) {
+  const row = { ...turn, feature: "social", scene: "posts", student: `(${topics.length} posts)` };
   try {
-    const answer = await askClaude(client, socialPrompt(), [{ role: "user", content: socialMessage(batch) }], LIMITS.socialMaxTokens, turn.model);
+    const answer = await askClaude(client, socialPrompt(), [{ role: "user", content }], LIMITS.socialMaxTokens, turn.model);
     await db.from("ai_turns").insert({
       ...row,
       reply: answer.reply,
@@ -123,11 +147,13 @@ async function writeBatch(db: Db, client: Anthropic, batch: Source[], turn: { us
       cost: turnCost(turn.model, answer.usage),
       stop_reason: answer.stopReason,
     });
-    return parseSocial(answer.reply, batch);
+    const posts = parsePosts(answer.reply, topics, names);
+    if (posts.includes(null)) console.info("[social] left out:", topics.flatMap((topic, i) => (posts[i] ? [] : `${topic.kind} ${topic.lesson.id}`)).join(", "));
+    return posts;
   } catch (error) {
     console.error("[social] drafting failed:", error);
     await db.from("ai_turns").insert({ ...row, reply: "", stop_reason: "error" });
-    return batch.map(() => null);
+    return topics.map(() => null);
   }
 }
 
@@ -145,7 +171,7 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     const results = { ...(post.results as unknown as Results) };
     const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
     const content = post.content as unknown as Content;
-    const words: PostText = { caption: post.caption, tags: post.tags, lesson: content.lesson };
+    const words: PostText = { id: post.id, caption: post.caption, tags: post.tags, lesson: content.lesson, page: Boolean(content.page) };
     // A network he hasn't connected yet is left out while another one is there: Instagram alone is a start.
     const connected = (post.networks as Network[]).filter((network) => typeof account !== "string" && account.channels.some((channel) => channel.service === network));
     const networks = connected.length ? connected : (post.networks as Network[]);

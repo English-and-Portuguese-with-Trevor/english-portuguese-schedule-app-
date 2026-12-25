@@ -275,7 +275,7 @@ export type Database = {
           content: Json
           created_at: string
           id: string
-          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
           pictures: string[]
           post_at: string
@@ -291,7 +291,7 @@ export type Database = {
           content: Json
           created_at?: string
           id?: string
-          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
           pictures?: string[]
           post_at: string
@@ -307,7 +307,7 @@ export type Database = {
           content?: Json
           created_at?: string
           id?: string
-          kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks?: string[]
           pictures?: string[]
           post_at?: string
@@ -324,7 +324,7 @@ export type Database = {
           created_at: string
           creator: string
           id: string
-          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           likes: number | null
           network: string
           note: string
@@ -336,7 +336,7 @@ export type Database = {
           created_at?: string
           creator: string
           id?: string
-          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           likes?: number | null
           network: string
           note?: string
@@ -348,7 +348,7 @@ export type Database = {
           created_at?: string
           creator?: string
           id?: string
-          kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review"
+          kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           likes?: number | null
           network?: string
           note?: string
