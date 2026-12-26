@@ -437,7 +437,7 @@ export async function readResults(known?: { organizationId: string; channels: Ch
 /**
  * The posts in Buffer that aren't this page's, a line each for all their
  * networks, with how each one went (`results`, as on a post), so a Friday video
- * that missed shows as missed. The past ones stay a month, for the calendar.
+ * that missed shows as missed. The past ones stay, so their days keep their marks.
  */
 export function planned(posts: Pick<BufferPost, "dueAt" | "text" | "via" | "channelId" | "status" | "externalLink" | "error">[], channels: Channel[], before: Planned[], now: Date): Planned[] {
   const found = new Map<string, Required<Planned>>();
@@ -451,7 +451,7 @@ export function planned(posts: Pick<BufferPost, "dueAt" | "text" | "via" | "chan
     if (service) one.results[service] = status === "error" ? { state: "error", error: error?.message ?? "The network refused it." } : { state: status === "sent" ? "sent" : "scheduled", ...(externalLink ? { link: externalLink } : {}) };
     found.set(key, one);
   }
-  const past = before.filter((one) => new Date(one.at) < now && now.getTime() - new Date(one.at).getTime() < 30 * DAY && !found.has(`${one.at.slice(0, 16)} ${one.title}`));
+  const past = before.filter((one) => new Date(one.at) < now && !found.has(`${one.at.slice(0, 16)} ${one.title}`));
   return [...past, ...found.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
