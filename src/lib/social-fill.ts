@@ -36,7 +36,7 @@ export function plannedTimes(plan: Plan, planned: Planned[]): Date[] {
   });
 }
 
-/** A Friday video still being made (`social_settings.pending`): nothing of it is scheduled until Trevor has the final one. */
+/** A Friday video still being made (`social_settings.videos`): nothing of it is scheduled until Trevor has the final one. */
 export type Pending = { day: string; title: string };
 
 /**

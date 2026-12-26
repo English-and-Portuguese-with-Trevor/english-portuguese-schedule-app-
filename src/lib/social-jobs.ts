@@ -329,11 +329,11 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
 export async function fillBank(secret: string, now = new Date()): Promise<{ filled: number; open: number }> {
   const db = createServerJobClient();
   const [{ data: settings }, { data: posts }] = await Promise.all([
-    db.from("social_settings").select("plan, planned, pending").eq("id", true).single(),
+    db.from("social_settings").select("plan, planned, videos").eq("id", true).single(),
     db.from("social_posts").select("id, kind, status, post_at, created_at, starred_at, networks").in("status", ["draft", "banked", "approved", "sending", "sent", "failed"]).or(`post_at.is.null,post_at.gt.${new Date(now.getTime() - DAY).toISOString()}`),
   ]);
   if (!settings || !posts) throw new Error("Couldn't read the plan or the posts.");
-  const { fills, open } = fillTimes(settings.plan as unknown as Plan, posts as unknown as Waiting[], (settings.planned ?? []) as unknown as Planned[], now, (settings.pending ?? []) as unknown as Pending[]);
+  const { fills, open } = fillTimes(settings.plan as unknown as Plan, posts as unknown as Waiting[], (settings.planned ?? []) as unknown as Planned[], now, (settings.videos ?? []) as unknown as Pending[]);
   const { data: filled, error } = await db.rpc("fill_social_posts", { p_secret: secret, p_fills: fills.map(({ id, at }) => ({ id, at: at.toISOString() })) as unknown as Json, p_open: open });
   if (error) throw new Error(`fill_social_posts: ${error.message}`);
   const count = filled ?? 0;

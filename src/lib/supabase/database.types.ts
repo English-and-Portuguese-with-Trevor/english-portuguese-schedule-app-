@@ -375,9 +375,9 @@ export type Database = {
           fill: Json | null
           id: boolean
           networks: string[]
-          pending: Json
           plan: Json
           planned: Json
+          videos: Json
         }
         Insert: {
           auto_draft?: boolean
@@ -387,9 +387,9 @@ export type Database = {
           fill?: Json | null
           id?: boolean
           networks?: string[]
-          pending?: Json
           plan?: Json
           planned?: Json
+          videos?: Json
         }
         Update: {
           auto_draft?: boolean
@@ -399,9 +399,9 @@ export type Database = {
           fill?: Json | null
           id?: boolean
           networks?: string[]
-          pending?: Json
           plan?: Json
           planned?: Json
+          videos?: Json
         }
         Relationships: []
       }
