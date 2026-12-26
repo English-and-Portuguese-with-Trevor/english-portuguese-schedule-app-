@@ -36,18 +36,18 @@ export function plannedTimes(plan: Plan, planned: Planned[]): Date[] {
   });
 }
 
-/** A Friday video still being made (`social_settings.videos`): nothing of it is scheduled until Trevor has the final one. */
-export type Pending = { day: string; title: string };
+/** A Friday video that isn't in Buffer yet (`social_settings.videos`): nothing of it is scheduled until Trevor has the final one (`video`) and approves its caption. */
+export type Pending = { day: string; title: string; video?: string };
 
 /**
  * The last time of a pending video's day, kept open for it until two days
- * before; then the bank may take it. Once the video is in Buffer, `planned` has
+ * before; then the bank may take it, unless the video is finished. Once the video is in Buffer, `planned` has
  * it instead (alsoHeld in the landing repo's posts.js).
  */
 export function pendingTimes(plan: Plan, pending: Pending[], planned: Planned[], now: Date): Date[] {
-  return pending.flatMap(({ day }) => {
+  return pending.flatMap(({ day, video }) => {
     const noon = fromZonedTime(`${day}T12:00:00`, TIME_ZONE);
-    if (dayOf(addDays(now, 2)) >= day || planned.some(({ at }) => dayOf(new Date(at)) === day)) return [];
+    if ((!video && dayOf(addDays(now, 2)) >= day) || planned.some(({ at }) => dayOf(new Date(at)) === day)) return [];
     const last = (plan[Number(formatInTimeZone(noon, TIME_ZONE, "i")) % 7] ?? []).map((slot) => slot.time).sort().at(-1);
     return last ? [fromZonedTime(`${day}T${last}:00`, TIME_ZONE)] : [];
   });

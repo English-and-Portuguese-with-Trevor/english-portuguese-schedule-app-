@@ -48,6 +48,8 @@ describe("filling the next days from the bank", () => {
     expect(filled(now)).not.toContain(evening);
     expect(filled(new Date("2027-01-06T00:05:00Z"))).not.toContain(evening);
     expect(filled(new Date("2027-01-07T00:05:00Z"))).toContain(evening);
+    const finished = [{ ...pending[0], video: "https://x.test/v" }];
+    expect(fillTimes(plan, [...open, ...list], [], new Date("2027-01-07T00:05:00Z"), finished).fills.map((f) => f.at.toISOString())).not.toContain(evening);
     expect(filled(now, [{ at: "2027-01-09T01:00:00.000Z", title: "Que gato!", networks: ["instagram"] }])).not.toContain(evening);
   });
   it("leaves drafts alone, one with every network off, and the review while others wait", () => {
