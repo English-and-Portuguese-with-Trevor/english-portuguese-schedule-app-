@@ -110,8 +110,8 @@ describe("textFor", () => {
 
 it("gives every post one ending, taking turns, with its files here for Buffer", () => {
   const was = (...endings: (string | undefined)[]) => endings.map((ending) => ({ content: { ending } }));
-  expect(pickEndings(4, [])).toEqual(["just-one-more", "five-minutes", "your-line", "just-one-more"]);
-  expect(pickEndings(3, was(undefined, "just-one-more", "five-minutes"))).toEqual(["your-line", "five-minutes", "just-one-more"]);
+  expect(pickEndings(4, [])).toEqual(["just-one-more", "five-minutes", "your-line", "whats-the-catch"]);
+  expect(pickEndings(3, was(undefined, "just-one-more", "five-minutes"))).toEqual(["your-line", "whats-the-catch", "five-minutes"]);
   for (const id of ENDINGS) {
     const { clip, still } = endingFiles(id);
     for (const url of [clip, still]) expect(existsSync(`public${new URL(url).pathname}`), url).toBe(true);

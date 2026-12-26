@@ -64,7 +64,7 @@ export type Content = {
  * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
  * names. A new cut gets a new id, so nothing keeps showing the old one.
  */
-export const ENDINGS = ["just-one-more", "five-minutes", "your-line"] as const;
+export const ENDINGS = ["just-one-more", "five-minutes", "your-line", "whats-the-catch"] as const;
 export type Ending = (typeof ENDINGS)[number];
 /**
  * This app's own `public/endings/`, where Buffer fetches them: the clip, and a
