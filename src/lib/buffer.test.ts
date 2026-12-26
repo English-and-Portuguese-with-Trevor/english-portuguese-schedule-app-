@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bufferAccount, channelFor, createPost, metadataFor, readAllowance, readPosts, takeCalls, uploadAsset, type Channel } from "@/lib/buffer";
+import { bufferAccount, channelFor, createPost, getPost, metadataFor, readAllowance, readPosts, takeCalls, uploadAsset, type Channel } from "@/lib/buffer";
 
 const channel = (over: Partial<Channel>): Channel => ({ id: "c", name: "englishwithtrevor", service: "instagram", isDisconnected: false, isLocked: false, ...over });
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -65,14 +65,25 @@ describe("the Buffer calls", () => {
 
   it("reads every page of the sent posts, and counts each request", async () => {
     takeCalls();
-    const node = (id: string) => ({ node: { id, status: "sent", externalLink: null, error: null, metrics: null } });
-    fetchMock
-      .mockResolvedValueOnce(answer({ data: { posts: { edges: [node("p1")], pageInfo: { endCursor: "c1", hasNextPage: true } } } }))
-      .mockResolvedValueOnce(answer({ data: { posts: { edges: [node("p2")], pageInfo: { endCursor: "c2", hasNextPage: false } } } }));
-    expect([...(await readPosts("k", "o1", ["c"], new Date(0))).keys()]).toEqual(["p1", "p2"]);
-    expect(sent(1).variables.after).toBe("c1");
-    expect(takeCalls()).toBe(2);
+    const node = (id: string, status = "sent") => ({ node: { id, status, externalLink: null, error: null, metrics: null } });
+    const page = (list: unknown[], endCursor: string | null, hasNextPage = false) => answer({ data: { posts: { edges: list, pageInfo: { endCursor, hasNextPage } } } });
+    fetchMock.mockResolvedValueOnce(page([node("w1", "scheduled")], null)).mockResolvedValueOnce(page([node("p1")], "c1", true)).mockResolvedValueOnce(page([node("p2")], "c2"));
+    expect([...(await readPosts("k", "o1", ["c"], new Date(0))).keys()]).toEqual(["w1", "p1", "p2"]);
+    // The waiting ones are asked for alone, with no date to leave them out.
+    expect(sent(0).variables.input).toEqual({ organizationId: "o1", filter: { status: ["scheduled", "sending"], channelIds: ["c"] } });
+    expect(sent(2).variables.after).toBe("c1");
+    expect(takeCalls()).toBe(3);
     expect(takeCalls()).toBe(0);
+  });
+
+  it("says a post is gone only when Buffer does", async () => {
+    fetchMock.mockResolvedValueOnce(answer({ data: { post: { id: "p1", status: "scheduled" } } }));
+    expect(await getPost("k", "p1")).toMatchObject({ id: "p1" });
+    expect(sent().variables.input).toEqual({ id: "p1" });
+    fetchMock.mockResolvedValueOnce(answer({ data: null, errors: [{ message: "Nope", extensions: { code: "NOT_FOUND" } }] }));
+    expect(await getPost("k", "p1")).toBeNull();
+    fetchMock.mockResolvedValueOnce(answer({}, 503));
+    await expect(getPost("k", "p1")).rejects.toThrow("answered 503");
   });
 
   it("gives TikTok's photo posts their title", () => {

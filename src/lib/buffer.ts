@@ -44,6 +44,10 @@ export function takeCalls() {
 export type Channel = { id: string; name: string; service: string; type?: string; isDisconnected: boolean; isLocked: boolean };
 export type Metric = { type: string; value: number };
 
+/** Buffer has nothing under that id. */
+class NotThere extends Error {}
+const GONE = /not found|doesn.t exist|does not exist|no post/i;
+
 async function gql<T>(key: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
   calls += 1;
   const res = await fetch(API, {
@@ -53,7 +57,8 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
     signal: AbortSignal.timeout(30_000),
   });
   allowance = readAllowance(res.headers) ?? allowance;
-  const body = (await res.json().catch(() => null)) as { data?: T; errors?: { message: string }[] } | null;
+  const body = (await res.json().catch(() => null)) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] } | null;
+  if (body?.errors?.[0]?.extensions?.code === "NOT_FOUND") throw new NotThere("Buffer: not found");
   if (!res.ok || body?.errors?.length || !body?.data) throw new Error(`Buffer: ${body?.errors?.[0]?.message ?? `answered ${res.status}`}`);
   return body.data;
 }
@@ -176,28 +181,51 @@ export type BufferPost = {
   metrics: Metric[] | null;
 };
 
+const FIELDS = "id status dueAt channelId text via externalLink error { message } metrics { type value }";
 const POSTS = `query ($first: Int, $after: String, $input: PostsInput!) {
   posts(first: $first, after: $after, input: $input) {
-    edges { node { id status dueAt channelId text via externalLink error { message } metrics { type value } } }
+    edges { node { ${FIELDS} } }
     pageInfo { endCursor hasNextPage }
   }
 }`;
 
-/** Every post since `since`, the ones still waiting in Buffer too, with its time, link and numbers: a hundred a request. */
+/**
+ * Every post still waiting in Buffer, and every one that went out or was
+ * refused since `since`, with its time, link and numbers: a hundred a request.
+ * The waiting ones are asked for alone and without a date, as Buffer's own
+ * example does: asked together with the rest and only a start date, they were
+ * left out (2026-12-26). A list can miss one, so nothing is "gone" because it
+ * isn't here: `getPost` says.
+ */
 export async function readPosts(key: string, organizationId: string, channelIds: string[], since: Date): Promise<Map<string, BufferPost>> {
   const found = new Map<string, BufferPost>();
+  const out = { status: ["sent", "error"], startDate: since.toISOString(), endDate: new Date(Date.now() + 86_400_000).toISOString() };
+  for (const filter of [{ status: ["scheduled", "sending"] }, out]) await readPages(key, { organizationId, filter: { ...filter, channelIds } }, found);
+  return found;
+}
+
+async function readPages(key: string, input: Record<string, unknown>, found: Map<string, BufferPost>) {
   let after: string | null = null;
   for (let page = 0; page < 6; page++) {
     const { posts }: { posts: { edges: { node: BufferPost }[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } } } = await gql(key, POSTS, {
       first: 100,
       after,
-      input: { organizationId, filter: { status: ["scheduled", "sending", "sent", "error"], channelIds, startDate: since.toISOString() } },
+      input,
     });
     for (const { node } of posts.edges) found.set(node.id, node);
     if (!posts.pageInfo.hasNextPage) break;
     after = posts.pageInfo.endCursor;
   }
-  return found;
+}
+
+/** One post by its id, or null when Buffer says there's none; any other trouble throws, so it never counts as gone. */
+export async function getPost(key: string, id: string): Promise<BufferPost | null> {
+  try {
+    return (await gql<{ post: BufferPost | null }>(key, `query ($input: PostInput!) { post(input: $input) { ${FIELDS} } }`, { input: { id } })).post;
+  } catch (err) {
+    if (err instanceof NotThere || GONE.test(String(err))) return null;
+    throw err;
+  }
 }
 
 /** Buffer's free plan holds this many scheduled posts an account; one more is refused. */
@@ -214,9 +242,10 @@ export async function deletePost(key: string, id: string): Promise<void> {
   const ask = (input: Record<string, string>) =>
     gql<{ deletePost: { id?: string; message?: string } }>(key, "mutation ($input: DeletePostInput!) { deletePost(input: $input) { ... on DeletePostSuccess { id } ... on MutationError { message } } }", { input });
   // Its reference doesn't name the input's one field: "id", like the sibling mutations, or else "postId".
-  const { deletePost: done } = await ask({ id }).catch((err) => {
+  const { deletePost: done } = await ask({ id }).catch((err): Promise<{ deletePost: { id?: string; message?: string } }> | { deletePost: { id?: string; message?: string } } => {
+    if (err instanceof NotThere) return { deletePost: { id } };
     if (!/postId|not defined|of required type/i.test(String(err))) throw err;
     return ask({ postId: id });
   });
-  if (!done.id && !/not found|doesn.t exist|does not exist/i.test(done.message ?? "")) throw new Error(`Buffer: ${done.message ?? "didn't take the post back"}`);
+  if (!done.id && !GONE.test(done.message ?? "")) throw new Error(`Buffer: ${done.message ?? "didn't take the post back"}`);
 }

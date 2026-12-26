@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   createPost: vi.fn(async (_key: string, post: { channelId: string }) => `post:${post.channelId}`),
   readPosts: vi.fn(async () => new Map<string, unknown>()),
   deletePost: vi.fn(async () => {}),
+  getPost: vi.fn(async (): Promise<unknown> => null),
 }));
 vi.mock("@/lib/integration-status", () => ({
   createServerJobClient: () => ({
@@ -43,6 +44,7 @@ vi.mock("@/lib/buffer", async (importOriginal) => ({
   createPost: mocks.createPost,
   readPosts: mocks.readPosts,
   deletePost: mocks.deletePost,
+  getPost: mocks.getPost,
   takeCalls: () => 7,
   lastAllowance: () => ({ quota: 2000, left: 1985 }),
 }));
@@ -209,6 +211,20 @@ describe("a post that waits in Buffer", () => {
     expect(mocks.createPost).not.toHaveBeenCalled();
     // The one that isn't ours is kept for the calendar.
     expect(mocks.settings.map(({ fields }) => fields.planned).find(Boolean)).toEqual([{ at: later, title: "The party", networks: ["instagram"], results: { instagram: { state: "scheduled" } } }]);
+  });
+  it("is never called gone because a list left it out, or Buffer didn't answer", async () => {
+    mocks.rows.recent = [inBuffer];
+    mocks.readPosts.mockResolvedValueOnce(new Map());
+    mocks.getPost.mockResolvedValueOnce(node("a")[1]).mockRejectedValueOnce(new Error("Buffer: answered 503"));
+    await readResults();
+    expect(last()).toMatchObject({ status: "sent", results: { instagram: { state: "scheduled" }, tiktok: { state: "scheduled" } } });
+    expect(mocks.settings.some(({ fields }) => "planned" in fields)).toBe(false);
+  });
+  it("isn't put back while it's still there: it comes out first, so it can't go out twice", async () => {
+    mocks.rows.changed = [{ ...inBuffer, results: { instagram: { id: "a", state: "removed" }, tiktok: { id: "b", state: "removed" } } }];
+    mocks.getPost.mockResolvedValueOnce(node("a")[1]).mockResolvedValueOnce(null);
+    await changePost("p1", {});
+    expect(mocks.deletePost.mock.calls.map((call) => (call as unknown[])[1])).toEqual(["a"]);
   });
   it("comes out of Buffer before it changes, and goes back at the next run", async () => {
     mocks.rows.changed = [inBuffer];

@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { askClaude, LIMITS, modelFor, turnCost } from "@/lib/ai";
-import { type Asset, bufferAccount, type BufferPost, type Channel, channelFor, createPost, lastAllowance, metadataFor, deletePost, MOST_SCHEDULED, readPosts, Refused, takeCalls, uploadAsset, waitingIn } from "@/lib/buffer";
+import { type Asset, bufferAccount, type BufferPost, type Channel, channelFor, createPost, lastAllowance, metadataFor, deletePost, getPost, MOST_SCHEDULED, readPosts, Refused, takeCalls, uploadAsset, waitingIn } from "@/lib/buffer";
 import { createServerJobClient } from "@/lib/integration-status";
 import { siteFile } from "@/lib/site-files";
 import {
@@ -364,23 +364,35 @@ export async function readResults(known?: { organizationId: string; channels: Ch
   let there;
   let channels: Channel[] | undefined;
   let organizationId = "";
+  const unsure = new Set<string>();
+  let short = false;
   try {
     const account = known ?? (await bufferAccount(key));
     ({ channels, organizationId } = account);
     // A day of room on each side of the 30.
     there = await readPosts(key, organizationId, channels.map((channel) => channel.id), new Date(since.getTime() - DAY));
+    // One of ours that the list doesn't have is asked for by its id: gone only when Buffer says so, never because a list is short.
+    for (const result of posts.flatMap((post) => Object.values(post.results as unknown as Results))) {
+      if (!result.id || result.state === "error" || there.has(result.id)) continue;
+      const one = await getPost(key, result.id).catch((err) => (console.error("[social] couldn't ask Buffer for a post:", err), "unknown" as const));
+      if (one === "unknown") unsure.add(result.id);
+      else if (one) there.set(result.id, one);
+      if (one) short = true;
+    }
+    if (short) console.error("[social] Buffer's list left some of our posts out:", there.size);
   } finally {
     await countCalls(db, {}, channels);
   }
   const ours = new Set(posts.flatMap((post) => Object.values(post.results as unknown as Results).map((result) => result.id)));
   const { data: before } = await db.from("social_settings").select("planned").eq("id", true).single();
-  await db.from("social_settings").update({ planned: planned([...there.values()].filter((post) => !ours.has(post.id)), channels, (before?.planned ?? []) as unknown as Planned[], now) as unknown as Json }).eq("id", true);
+  // From a short list, his own posts there stay as they were.
+  if (!short) await db.from("social_settings").update({ planned: planned([...there.values()].filter((post) => !ours.has(post.id)), channels, (before?.planned ?? []) as unknown as Planned[], now) as unknown as Json }).eq("id", true);
   let read = 0;
   for (const post of posts) {
     const results = { ...(post.results as unknown as Results) };
     let status = post.status;
     for (const [network, result] of Object.entries(results) as [Network, Result][]) {
-      if (!result.id) continue;
+      if (!result.id || unsure.has(result.id)) continue;
       const found = there.get(result.id);
       const next: Result = {
         ...result,
@@ -470,8 +482,10 @@ export async function changePost(id: string, change: Change) {
   const results = { ...(post.results as unknown as Results) };
   try {
     for (const [network, result] of Object.entries(results) as [Network, Result][]) {
-      if (!result.id || result.state === "removed") continue;
-      if (result.state !== "scheduled") throw new Error(`It's out on ${network} already.`);
+      if (!result.id) continue;
+      // One marked as gone is looked up again before it's put back: it must never go out twice.
+      if (result.state === "removed" && !(await getPost(key, result.id))) continue;
+      if (result.state !== "scheduled" && result.state !== "removed") throw new Error(`It's out on ${network} already.`);
       await deletePost(key, result.id);
       results[network] = { ...result, state: "removed" };
     }
