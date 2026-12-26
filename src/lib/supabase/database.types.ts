@@ -281,6 +281,7 @@ export type Database = {
           post_at: string | null
           results: Json
           review: Json | null
+          starred_at: string | null
           status: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
           tags: string[]
           updated_at: string
@@ -298,6 +299,7 @@ export type Database = {
           post_at?: string | null
           results?: Json
           review?: Json | null
+          starred_at?: string | null
           status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
           tags?: string[]
           updated_at?: string
@@ -315,6 +317,7 @@ export type Database = {
           post_at?: string | null
           results?: Json
           review?: Json | null
+          starred_at?: string | null
           status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
           tags?: string[]
           updated_at?: string
@@ -769,6 +772,10 @@ export type Database = {
       social_resources: {
         Args: never
         Returns: Json
+      }
+      star_social_post: {
+        Args: { p_id: string; p_starred: boolean; p_moves?: Json }
+        Returns: Database["public"]["Tables"]["social_posts"]["Row"][]
       }
       claim_social_posts: {
         Args: { p_secret: string }

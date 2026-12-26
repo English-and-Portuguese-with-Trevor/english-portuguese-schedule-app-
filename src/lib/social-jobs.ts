@@ -230,11 +230,13 @@ type Going = { id: string; caption: string; tags: string[]; pictures: string[]; 
  * post id. Only Instagram swipes from pictures to a clip; the others end on the
  * clip's picture (and so does Instagram without `clip`). An ending that Buffer
  * can't take never holds a post back: the next one down goes in its place.
+ * A picture is a file in the bucket, or a whole address when one was drawn
+ * again by hand after his OK (`public/pictures/` here).
  */
 async function deliver(key: string, network: Network, channel: Channel, post: Going, hand: (url: string) => Promise<string>, clip = true): Promise<string> {
   const { content } = post;
   const bucket = createServerJobClient().storage.from(BUCKET);
-  const pictures: Asset[] = (await Promise.all(post.pictures.map((path) => hand(bucket.getPublicUrl(path).data.publicUrl)))).map((id) => ({ image: { id } }));
+  const pictures: Asset[] = (await Promise.all(post.pictures.map((path) => hand(path.startsWith("https://") ? path : bucket.getPublicUrl(path).data.publicUrl)))).map((id) => ({ image: { id } }));
   const text = textFor(network, { id: post.id, caption: post.caption, tags: post.tags, lesson: content.lesson, page: Boolean(content.page), bio: post.bio });
   const ending = content.ending && endingFiles(content.ending);
   const endings: (() => Promise<Asset[]>)[] = [async () => []];

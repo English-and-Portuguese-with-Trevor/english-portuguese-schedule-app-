@@ -66,6 +66,11 @@ afterEach(() => {
 });
 
 describe("sendDue", () => {
+  it("takes a picture from the bucket, or from its own address when it was drawn again", async () => {
+    claims({ ...post, networks: ["instagram"], pictures: ["p1/1.jpg", "https://english-portuguese-schedule-app.vercel.app/pictures/p-2.jpg"] });
+    await sendDue("s");
+    expect(mocks.uploadAsset.mock.calls.slice(-2).map(([, , url]) => url)).toEqual(["https://files/p1/1.jpg", "https://english-portuguese-schedule-app.vercel.app/pictures/p-2.jpg"]);
+  });
   it("hands each picture over once and sends the post to every network", async () => {
     claims(post);
     expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
