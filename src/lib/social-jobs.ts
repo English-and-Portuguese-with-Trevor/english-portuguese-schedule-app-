@@ -230,6 +230,7 @@ type Going = { id: string; caption: string; tags: string[]; pictures: string[]; 
  * post id. Only Instagram swipes from pictures to a clip; the others end on the
  * clip's picture (and so does Instagram without `clip`). An ending that Buffer
  * can't take never holds a post back: the next one down goes in its place.
+ * The clip has voices, so with it the post carries Instagram's AI label.
  * A picture is a file in the bucket, or a whole address when one was drawn
  * again by hand after his OK (`public/pictures/` here).
  */
@@ -248,7 +249,7 @@ async function deliver(key: string, network: Network, channel: Channel, post: Go
       const last = await make().catch((err) => {
         throw new Refused(message(err));
       });
-      return await createPost(key, { channelId: channel.id, text, assets: [...pictures, ...last], metadata: metadataFor(network, content.hook), at: post.at });
+      return await createPost(key, { channelId: channel.id, text, assets: [...pictures, ...last], metadata: metadataFor(network, content.hook, last.some((asset) => "video" in asset)), at: post.at });
     } catch (err) {
       // Tried again only when Buffer read it and said no: after any other error the post may be there already.
       if (!(err instanceof Refused) || !endings.length) throw err;

@@ -111,11 +111,16 @@ export async function uploadAsset(key: string, organizationId: string, url: stri
   return asset.id;
 }
 
-/** Each network's own fields. TikTok shows a photo post's title apart from its text (90 characters at most). */
-export function metadataFor(network: Network, title: string) {
+/**
+ * Each network's own fields. TikTok shows a photo post's title apart from its
+ * text (90 characters at most). `voices`: the post has made voices that sound
+ * real, which Instagram wants said with its AI label (help.instagram.com/761121959519495;
+ * the drawn pictures alone don't need it).
+ */
+export function metadataFor(network: Network, title: string, voices = false) {
   switch (network) {
     case "instagram":
-      return { instagram: { type: "post", shouldShareToFeed: true } };
+      return { instagram: { type: "post", shouldShareToFeed: true, ...(voices && { isAiGenerated: true }) } };
     case "facebook":
       return { facebook: { type: "post" } };
     case "tiktok":

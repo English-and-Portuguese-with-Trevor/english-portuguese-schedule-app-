@@ -59,7 +59,8 @@ export type Content = {
 };
 /**
  * The scenes a swipe post can end on (Trevor, 2026-12-26): his logo, then the
- * friends and one small joke, about 18 seconds, captions and no voices. The same
+ * friends and one small joke, about 18 seconds, captions and the friends' voices
+ * (his rule, 2026-12-26: "Let's always use voices in these little outros"). The same
  * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
  * names. A new cut gets a new id, so nothing keeps showing the old one.
  */
@@ -71,7 +72,7 @@ export type Ending = (typeof ENDINGS)[number];
  * address: on schedule.* Cloudflare answers Buffer 403 for a video (tried 2026-12-26).
  */
 const FILES = "https://english-portuguese-schedule-app.vercel.app/endings/";
-export const endingFiles = (id: Ending) => ({ clip: `${FILES}${id}.mp4`, still: `${FILES}${id}.jpg` });
+export const endingFiles = (id: Ending) => ({ clip: `${FILES}${id}-voices.mp4`, still: `${FILES}${id}.jpg` });
 
 /** The endings for `count` new posts, taking turns: always the one that has waited longest. `earlier` is newest first. */
 export function pickEndings(count: number, earlier: { content: { ending?: string } }[]): Ending[] {
