@@ -211,6 +211,12 @@ export function waitingIn(posts: Map<string, BufferPost>): Map<string, number> {
 
 /** Takes a post that hasn't gone out yet back out of Buffer. One that isn't there any more is fine too. */
 export async function deletePost(key: string, id: string): Promise<void> {
-  const { deletePost: done } = await gql<{ deletePost: { id?: string; message?: string } }>(key, "mutation ($input: DeletePostInput!) { deletePost(input: $input) { ... on DeletePostSuccess { id } ... on MutationError { message } } }", { input: { id } });
+  const ask = (input: Record<string, string>) =>
+    gql<{ deletePost: { id?: string; message?: string } }>(key, "mutation ($input: DeletePostInput!) { deletePost(input: $input) { ... on DeletePostSuccess { id } ... on MutationError { message } } }", { input });
+  // Its reference doesn't name the input's one field: "id", like the sibling mutations, or else "postId".
+  const { deletePost: done } = await ask({ id }).catch((err) => {
+    if (!/postId|not defined|of required type/i.test(String(err))) throw err;
+    return ask({ postId: id });
+  });
   if (!done.id && !/not found|doesn.t exist|does not exist/i.test(done.message ?? "")) throw new Error(`Buffer: ${done.message ?? "didn't take the post back"}`);
 }
