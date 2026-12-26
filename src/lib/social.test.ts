@@ -108,12 +108,32 @@ describe("textFor", () => {
   });
 });
 
-it("gives every post one ending, taking turns, with its files here for Buffer", () => {
+describe("the ending of a post", () => {
+  const ids = Object.keys(ENDINGS) as (keyof typeof ENDINGS)[];
   const was = (...endings: (string | undefined)[]) => endings.map((ending) => ({ content: { ending } }));
-  expect(pickEndings(4, [])).toEqual(["just-one-more", "five-minutes", "your-line", "whats-the-catch"]);
-  expect(pickEndings(3, was(undefined, "just-one-more", "five-minutes"))).toEqual(["your-line", "whats-the-catch", "five-minutes"]);
-  for (const id of ENDINGS) {
-    const { clip, still } = endingFiles(id);
-    for (const url of [clip, still]) expect(existsSync(`public${new URL(url).pathname}`), url).toBe(true);
-  }
+  const plain = (count: number) => Array.from({ length: count }, () => ({ slides: [] }));
+  it("has its files here for Buffer", () => {
+    for (const id of ids) {
+      const { clip, still } = endingFiles(id);
+      for (const url of [clip, still]) expect(existsSync(`public${new URL(url).pathname}`), url).toBe(true);
+    }
+  });
+  it("takes turns, the ones with more weight slightly more often, and never the same one twice in a row", () => {
+    expect([...pickEndings(plain(ids.length), [])].sort()).toEqual([...ids].sort());
+    const picked = pickEndings(plain(2200), was("five-minutes", "just-one-more", undefined));
+    picked.forEach((id, i) => expect(id).not.toBe(picked[i - 1]));
+    expect(picked[0]).not.toBe("five-minutes");
+    for (const id of ids) {
+      const share = picked.filter((p) => p === id).length / picked.length;
+      expect(share, id).toBeGreaterThan(ENDINGS[id].weight === 3 ? 0.12 : 0.08);
+      expect(share, id).toBeLessThan(ENDINGS[id].weight === 3 ? 0.15 : 0.11);
+    }
+  });
+  it("lets another go first when its friends are already on the post's pictures", () => {
+    const with_ = (...friends: string[]) => [{ slides: [{ friends }, {}] }];
+    expect(ENDINGS[pickEndings(with_("duda-laughing", "ben-aha", "teo-tired", "camila-evening-wink"), [])[0]].cast).not.toEqual(expect.arrayContaining(["duda"]));
+    expect(pickEndings(with_("duda-laughing", "livia-no", "ben-aha", "teo-tired", "camila-wink", "nanda-hello", "juliana-thinking"), [])).toEqual(["both"]);
+    // Everyone's there: still one, and still not the last one again.
+    expect(pickEndings(with_("duda-a", "livia-a", "ben-a", "teo-a", "camila-a", "nanda-a", "juliana-a", "lucas-a"), was("just-one-more"))[0]).not.toBe("just-one-more");
+  });
 });

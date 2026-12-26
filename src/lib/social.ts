@@ -63,9 +63,24 @@ export type Content = {
  * (his rule, 2026-12-26: "Let's always use voices in these little outros"). The same
  * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
  * names. A new cut gets a new id, so nothing keeps showing the old one.
+ * `weight` is how often each one comes up next to the others (Trevor,
+ * 2026-12-26: "weigh them so the high performers will show up slightly more
+ * often"): a first guess, for the jokes that work with the sound off, until the
+ * posts' own numbers say otherwise. This is the only place to change it.
+ * `cast` is who's in it.
  */
-export const ENDINGS = ["just-one-more", "five-minutes", "your-line", "whats-the-catch"] as const;
-export type Ending = (typeof ENDINGS)[number];
+export const ENDINGS = {
+  "just-one-more": { weight: 3, cast: ["duda", "livia"] },
+  "five-minutes": { weight: 2, cast: ["livia"] },
+  "your-line": { weight: 2, cast: ["camila"] },
+  "whats-the-catch": { weight: 3, cast: ["teo"] },
+  "the-usual": { weight: 3, cast: ["ben", "nanda"] },
+  "first-time-here": { weight: 2, cast: ["nanda"] },
+  "it-fits": { weight: 2, cast: ["juliana"] },
+  both: { weight: 2, cast: ["lucas"] },
+  "its-just-us": { weight: 3, cast: ["camila", "lucas"] },
+} satisfies Record<string, { weight: number; cast: string[] }>;
+export type Ending = keyof typeof ENDINGS;
 /**
  * This app's own `public/endings/`, where Buffer fetches them: the clip, and a
  * picture of it for the networks that don't mix the two. At its vercel.app
@@ -74,12 +89,21 @@ export type Ending = (typeof ENDINGS)[number];
 const FILES = "https://english-portuguese-schedule-app.vercel.app/endings/";
 export const endingFiles = (id: Ending) => ({ clip: `${FILES}${id}-voices.mp4`, still: `${FILES}${id}.jpg` });
 
-/** The endings for `count` new posts, taking turns: always the one that has waited longest. `earlier` is newest first. */
-export function pickEndings(count: number, earlier: { content: { ending?: string } }[]): Ending[] {
-  const before = earlier.map((post) => post.content.ending);
-  const ago = (id: Ending) => (before.includes(id) ? before.indexOf(id) : Infinity);
-  return Array.from({ length: count }, () => {
-    const next = ENDINGS.reduce((a, b) => (ago(b) > ago(a) ? b : a));
+/**
+ * An ending for each new post, taking turns by weight: the one whose wait since
+ * it last came up, times its weight, is longest, so never the same one twice in
+ * a row. One whose friends are already on the post's pictures lets another go
+ * first. `earlier` is newest first.
+ */
+export function pickEndings(posts: { slides?: { friends?: string[] }[] }[], earlier: { content: { ending?: string } }[]): Ending[] {
+  const ids = Object.keys(ENDINGS) as Ending[];
+  const before = earlier.flatMap((post) => post.content.ending ?? []);
+  return posts.map(({ slides = [] }) => {
+    const there = new Set(slides.flatMap((slide) => slide.friends ?? []).map((name) => name.split("-")[0]));
+    const free = ids.filter((id) => id !== before[0]);
+    const fresh = free.filter((id) => !ENDINGS[id].cast.some((who) => there.has(who)));
+    const turn = (id: Ending) => (before.includes(id) ? before.indexOf(id) * ENDINGS[id].weight : 1e6 * ENDINGS[id].weight);
+    const next = (fresh.length ? fresh : free).reduce((a, b) => (turn(b) > turn(a) ? b : a));
     before.unshift(next);
     return next;
   });

@@ -150,7 +150,7 @@ export async function draftPosts(adminId?: string): Promise<{ made: number; drop
   const now = Date.now();
   // Only the posts he'll see take a turn with the endings.
   const kept = ready.flatMap((_, i) => (weak(reviews[i]) ? [] : [i]));
-  const endings = pickEndings(kept.length, earlier);
+  const endings = pickEndings(kept.map((i) => ready[i].content), earlier);
   const drafts = ready.map((post, i) => ({
     ...post,
     content: { ...post.content, ending: endings[kept.indexOf(i)] } as unknown as Json,

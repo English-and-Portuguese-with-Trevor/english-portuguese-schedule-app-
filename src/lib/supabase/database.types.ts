@@ -274,6 +274,7 @@ export type Database = {
           claimed_at: string | null
           content: Json
           created_at: string
+          ending_auto: string | null
           id: string
           kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
@@ -292,6 +293,7 @@ export type Database = {
           claimed_at?: string | null
           content: Json
           created_at?: string
+          ending_auto?: string | null
           id?: string
           kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
@@ -310,6 +312,7 @@ export type Database = {
           claimed_at?: string | null
           content?: Json
           created_at?: string
+          ending_auto?: string | null
           id?: string
           kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks?: string[]

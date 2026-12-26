@@ -21,7 +21,7 @@ vi.mock("@/lib/site-files", () => ({
 }));
 vi.mock("@/lib/ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/ai")>()), askClaude: mocks.ask }));
 
-import { socialPrompt } from "@/lib/social";
+import { ENDINGS, socialPrompt } from "@/lib/social";
 import { judgePrompt } from "@/lib/social-judge";
 import { draftPosts } from "@/lib/social-jobs";
 
@@ -59,9 +59,12 @@ it("writes a draft for each opening, the review last from the week's own posts, 
   expect(drafts).toHaveLength(18);
   expect(drafts.filter((d) => d.status === "skipped").map((d) => d.review.score)).toEqual([5, 5]);
   for (const draft of drafts) expect(draft).not.toHaveProperty("post_at");
-  // Two scenes so far, so two of the posts he'll see end on one.
+  // Every post he'll see ends on a scene, never the same one twice in a row.
   const seenByHim = drafts.filter((d) => d.status === "draft").map((d) => d.content.ending);
-  expect(seenByHim).toEqual(seenByHim.map((_, i) => ["just-one-more", "five-minutes", "your-line", "whats-the-catch"][i % 4]));
+  seenByHim.forEach((id, i) => {
+    expect(Object.keys(ENDINGS)).toContain(id);
+    expect(id).not.toBe(seenByHim[i - 1]);
+  });
   expect(drafts.filter((d) => d.status === "skipped").every((d) => !d.content.ending)).toBe(true);
   expect(drafts.filter((d) => ["ar", "er"].includes(d.content.lesson.id)).length).toBeGreaterThanOrEqual(9);
   for (const draft of drafts) expect(draft.content.slides).toHaveLength(5);
