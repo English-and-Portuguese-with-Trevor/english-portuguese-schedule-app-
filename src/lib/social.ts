@@ -58,12 +58,12 @@ export type Content = {
   ending?: Ending;
 };
 /**
- * The scenes a swipe post can end on (Trevor, 2026-12-26): his logo, then two
- * friends and one small joke, about 17 seconds, captions and no voices. The same
+ * The scenes a swipe post can end on (Trevor, 2026-12-26): his logo, then the
+ * friends and one small joke, about 18 seconds, captions and no voices. The same
  * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
  * names. A new cut gets a new id, so nothing keeps showing the old one.
  */
-export const ENDINGS = ["just-one-more", "five-minutes"] as const;
+export const ENDINGS = ["just-one-more", "five-minutes", "your-line"] as const;
 export type Ending = (typeof ENDINGS)[number];
 /**
  * This app's own `public/endings/`, where Buffer fetches them: the clip, and a

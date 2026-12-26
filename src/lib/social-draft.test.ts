@@ -61,7 +61,7 @@ it("writes a draft for each opening, the review last from the week's own posts, 
   for (const draft of drafts) expect(draft).not.toHaveProperty("post_at");
   // Two scenes so far, so two of the posts he'll see end on one.
   const seenByHim = drafts.filter((d) => d.status === "draft").map((d) => d.content.ending);
-  expect(seenByHim).toEqual(seenByHim.map((_, i) => ["just-one-more", "five-minutes"][i % 2]));
+  expect(seenByHim).toEqual(seenByHim.map((_, i) => ["just-one-more", "five-minutes", "your-line"][i % 3]));
   expect(drafts.filter((d) => d.status === "skipped").every((d) => !d.content.ending)).toBe(true);
   expect(drafts.filter((d) => ["ar", "er"].includes(d.content.lesson.id)).length).toBeGreaterThanOrEqual(9);
   for (const draft of drafts) expect(draft.content.slides).toHaveLength(5);
