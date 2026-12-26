@@ -373,13 +373,16 @@ export type PostText = { id: string; caption: string; tags: string[]; lesson: { 
 /** Where a post's own free page is, for the link on Facebook. */
 export const pageAddress = (id: string) => `https://${SITE}/links/#/p/${id.slice(0, 8)}`;
 
+/** The way through his Instagram bio: his Linktree's link to the page has this name (BIO_LINE in the landing repo's src/posts/posts.js). */
+const BIO_LINE = "tap the link in my bio, then Free Portuguese Practice.";
+
 /**
  * What goes under the post on one network. Only Facebook makes a link in the
  * text tappable; Instagram's readers go through his bio, and TikTok's type it.
  * Until his bio leads to the page (`bio`), Instagram's get the address too.
  */
 export function textFor(network: Network, post: PostText): string {
-  const more = { facebook: pageAddress(post.id), instagram: post.bio ? "link in bio" : `${SITE}/links`, tiktok: `${SITE}/links` }[network];
+  const more = { facebook: pageAddress(post.id), instagram: post.bio ? BIO_LINE : `${SITE}/links`, tiktok: `${SITE}/links` }[network];
   // The drafts written before the posts had pages of their own (December 25) point to the site.
   const line = post.page ? `Practice this one free: ${more}` : `More Portuguese at ${network === "facebook" ? `https://${SITE}` : SITE}`;
   const tags = post.tags.map((tag) => `#${tag}`).join(" ");
