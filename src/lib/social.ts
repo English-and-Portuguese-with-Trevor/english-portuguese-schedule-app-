@@ -65,8 +65,13 @@ export type Content = {
  */
 export const ENDINGS = ["just-one-more", "five-minutes"] as const;
 export type Ending = (typeof ENDINGS)[number];
-/** This app's own `public/endings/`, where Buffer fetches them: the clip, and a picture of it for the networks that don't mix the two. */
-export const endingFiles = (id: Ending) => ({ clip: `https://schedule.${SITE}/endings/${id}.mp4`, still: `https://schedule.${SITE}/endings/${id}.jpg` });
+/**
+ * This app's own `public/endings/`, where Buffer fetches them: the clip, and a
+ * picture of it for the networks that don't mix the two. At its vercel.app
+ * address: on schedule.* Cloudflare answers Buffer 403 for a video (tried 2026-12-26).
+ */
+const FILES = "https://english-portuguese-schedule-app.vercel.app/endings/";
+export const endingFiles = (id: Ending) => ({ clip: `${FILES}${id}.mp4`, still: `${FILES}${id}.jpg` });
 
 /** The endings for `count` new posts, taking turns: always the one that has waited longest. `earlier` is newest first. */
 export function pickEndings(count: number, earlier: { content: { ending?: string } }[]): Ending[] {

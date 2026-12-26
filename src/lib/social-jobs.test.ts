@@ -85,7 +85,7 @@ describe("sendDue", () => {
     const assets = mocks.createPost.mock.calls.map(([, sent]) => (sent as unknown as { assets: unknown }).assets);
     const still = { image: { id: "asset:five-minutes.jpg" } };
     expect(assets).toEqual([[...pictures, { video: { id: "asset:five-minutes.mp4" } }], [...pictures, still], [...pictures, still]]);
-    expect(mocks.uploadAsset.mock.calls.map(([, , url]) => url)).toEqual(["https://files/p1/1.jpg", "https://files/p1/2.jpg", "https://schedule.englishandportuguesewithtrevor.com/endings/five-minutes.mp4", "https://schedule.englishandportuguesewithtrevor.com/endings/five-minutes.jpg"]);
+    expect(mocks.uploadAsset.mock.calls.map(([, , url]) => url)).toEqual(["https://files/p1/1.jpg", "https://files/p1/2.jpg", "https://english-portuguese-schedule-app.vercel.app/endings/five-minutes.mp4", "https://english-portuguese-schedule-app.vercel.app/endings/five-minutes.jpg"]);
   });
 
   it("goes out with the clip's picture, or its own pictures alone, when Buffer can't take the ending", async () => {
