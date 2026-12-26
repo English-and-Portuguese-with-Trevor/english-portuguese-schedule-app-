@@ -1,9 +1,10 @@
 import { hasBearer } from "@/lib/bearer";
-import { draftPosts, readResults, sendDue } from "@/lib/social-jobs";
+import { draftPosts, fillBank, readResults, sendDue } from "@/lib/social-jobs";
 
 // pg_cron (private.request_social_run) calls this with "Authorization: Bearer
 // <CRON_SECRET>" when there's something to do: send the approved posts that
-// are due, read back how the sent ones are doing, or write new drafts.
+// are due, read back how the sent ones are doing, fill the next days from the
+// bank once the day is done, or write new drafts.
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
@@ -12,6 +13,7 @@ export async function POST(request: Request) {
   const { task } = (await request.json().catch(() => ({}))) as { task?: string };
   try {
     if (task === "send") return Response.json(await sendDue(secret));
+    if (task === "fill") return Response.json(await fillBank(secret));
     if (task === "read") return Response.json(await readResults());
     if (task === "draft") return Response.json(await draftPosts());
     return Response.json({ error: "Unknown task." }, { status: 400 });

@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
   checkAdmin: vi.fn(),
   uploadAsset: vi.fn(async (_key: string, _org: string, url: string) => `asset:${url.split("/").pop()}`),
   createPost: vi.fn(async (_key: string, post: { channelId: string }) => `post:${post.channelId}`),
-  readPosts: vi.fn(),
+  readPosts: vi.fn(async () => new Map<string, unknown>()),
+  deletePost: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/integration-status", () => ({
   createServerJobClient: () => ({
@@ -19,9 +20,18 @@ vi.mock("@/lib/integration-status", () => ({
       // Every filter answers the chain itself; the old-pictures read is the one that ends in limit().
       const chain: Record<string, unknown> = { then: (done: (value: unknown) => void) => done({ data: mocks.rows.recent }) };
       for (const name of ["select", "in", "lt", "gt", "filter", "eq", "or"]) chain[name] = () => chain;
-      chain.single = async () => ({ data: { bio_ready: false } });
+      chain.single = async () => ({ data: { bio_ready: false, planned: [], plan: Array.from({ length: 7 }, () => [{ time: "09:00", kind: "words" }]) } });
       chain.limit = async () => ({ data: [] });
-      chain.update = (fields: Record<string, unknown>) => ({ eq: async (_: string, id: string) => void (table === "social_settings" ? mocks.settings : mocks.updates).push({ id, fields: structuredClone(fields) }) });
+      // An update is saved when it's awaited; what it answers is `rows.changed`, for the ones that select.
+      chain.update = (fields: Record<string, unknown>) => {
+        let id = "";
+        const save = () => void (table === "social_settings" ? mocks.settings : mocks.updates).push({ id, fields: structuredClone(fields) });
+        const answer = async () => (save(), { data: mocks.rows.changed?.[0] ?? null, error: null });
+        const update: Record<string, unknown> = { then: (done: (value: unknown) => void) => done(save()), single: answer, maybeSingle: answer };
+        update.eq = (column: string, value: string) => (column === "id" && (id = value), update);
+        update.gt = update.select = () => update;
+        return update;
+      };
       return chain;
     },
   }),
@@ -32,6 +42,7 @@ vi.mock("@/lib/buffer", async (importOriginal) => ({
   uploadAsset: mocks.uploadAsset,
   createPost: mocks.createPost,
   readPosts: mocks.readPosts,
+  deletePost: mocks.deletePost,
   takeCalls: () => 7,
   lastAllowance: () => ({ quota: 2000, left: 1985 }),
 }));
@@ -41,7 +52,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 import { POST } from "@/app/api/social/route";
 import { POST as run } from "@/app/api/social/run/route";
 import { Refused } from "@/lib/buffer";
-import { readResults, sendDue } from "@/lib/social-jobs";
+import { changePost, fillBank, readResults, sendDue } from "@/lib/social-jobs";
 
 const post = {
   id: "p1",
@@ -62,6 +73,7 @@ afterEach(() => {
   vi.clearAllMocks();
   mocks.updates.length = 0;
   mocks.settings.length = 0;
+  mocks.rows = {};
   mocks.connected = ["instagram", "tiktok"];
 });
 
@@ -172,6 +184,52 @@ describe("readResults", () => {
     await readResults();
     expect(mocks.createPost).toHaveBeenCalledTimes(1);
     expect(last()).toMatchObject({ status: "failed", results: { instagram: { state: "error", error: "No video" } } });
+  });
+});
+
+describe("a post that waits in Buffer", () => {
+  const ahead = new Date(Date.now() + 86_400_000).toISOString();
+  const node = (id: string, over = {}) => [id, { id, status: "scheduled", dueAt: ahead, channelId: "instagram", text: "Oi", via: "api", externalLink: null, error: null, metrics: null, ...over }] as const;
+  const inBuffer = { ...post, status: "sent", post_at: ahead, updated_at: "u", results: { instagram: { id: "a", state: "scheduled" }, tiktok: { id: "b", state: "scheduled" } } };
+
+  it("waits its turn while Buffer is full, his own posts there included, and never fails for it", async () => {
+    mocks.readPosts.mockResolvedValueOnce(new Map(Array.from({ length: 9 }, (_, i) => node(`x${i}`))));
+    claims({ ...post, networks: ["instagram"], post_at: ahead }, { ...post, id: "p2", networks: ["instagram"], post_at: ahead });
+    expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
+    expect(mocks.createPost).toHaveBeenCalledTimes(1);
+    expect(last()).toEqual({ status: "approved", claimed_at: null });
+    expect(mocks.settings.some(({ fields }) => "early_from" in fields)).toBe(true);
+  });
+  it("shows when he moved it or took it out over there, and is never sent again for that", async () => {
+    mocks.rows.recent = [inBuffer];
+    const later = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    mocks.readPosts.mockResolvedValueOnce(new Map([node("a", { dueAt: later }), node("v", { dueAt: later, text: "The party\n\nMore words" })]));
+    await readResults();
+    expect(last()).toMatchObject({ status: "sent", results: { instagram: { state: "scheduled", moved: later }, tiktok: { state: "removed" } } });
+    expect(mocks.createPost).not.toHaveBeenCalled();
+    // The one that isn't ours is kept for the calendar.
+    expect(mocks.settings.map(({ fields }) => fields.planned).find(Boolean)).toEqual([{ at: later, title: "The party", networks: ["instagram"] }]);
+  });
+  it("comes out of Buffer before it changes, and goes back at the next run", async () => {
+    mocks.rows.changed = [inBuffer];
+    await changePost("p1", { networks: ["instagram"] });
+    expect(mocks.deletePost.mock.calls.map((call) => (call as unknown[])[1])).toEqual(["a", "b"]);
+    expect(mocks.updates.map(({ fields }) => fields)).toMatchObject([{ status: "sending" }, { status: "approved", networks: ["instagram"], results: {} }]);
+  });
+  it("changes nothing here when Buffer won't let go of it", async () => {
+    mocks.rows.changed = [inBuffer];
+    mocks.deletePost.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Buffer: no"));
+    await expect(changePost("p1", { caption: "New" })).rejects.toThrow("Buffer: no");
+    expect(last()).toMatchObject({ status: "sent", results: { instagram: { state: "removed" }, tiktok: { state: "scheduled" } } });
+    mocks.rows.changed = [];
+    await expect(changePost("p1", { caption: "New" })).rejects.toThrow("about to go out");
+  });
+  it("gives the bank's posts their times through the database, which checks them again", async () => {
+    mocks.rows.recent = [{ id: "b1", kind: "words", status: "banked", post_at: null, created_at: "2026-12-25T00:00:00Z", starred_at: null, networks: ["instagram"] }];
+    mocks.rpc.mockResolvedValue({ data: 1, error: null });
+    const { filled } = await fillBank("s", new Date("2026-12-27T00:05:00Z"));
+    expect(filled).toBe(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("fill_social_posts", { p_secret: "s", p_fills: [{ id: "b1", at: "2026-12-27T16:00:00.000Z" }], p_open: expect.any(Number) });
   });
 });
 

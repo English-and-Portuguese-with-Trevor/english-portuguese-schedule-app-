@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { askClaude, LIMITS, modelFor, turnCost } from "@/lib/ai";
-import { type Asset, bufferAccount, type Channel, channelFor, createPost, lastAllowance, metadataFor, readPosts, Refused, takeCalls, uploadAsset } from "@/lib/buffer";
+import { type Asset, bufferAccount, type Channel, channelFor, createPost, lastAllowance, metadataFor, deletePost, MOST_SCHEDULED, readPosts, Refused, takeCalls, uploadAsset, waitingIn } from "@/lib/buffer";
 import { createServerJobClient } from "@/lib/integration-status";
 import { siteFile } from "@/lib/site-files";
 import {
@@ -26,8 +26,9 @@ import {
   type Topic,
   type Written,
 } from "@/lib/social";
+import { fillTimes, type Planned, type Waiting } from "@/lib/social-fill";
 import { JUDGED, type Judged, judgeMessage, judgePrompt, KEEP, parseReviews, type Review } from "@/lib/social-judge";
-import type { Json } from "@/lib/supabase/database.types";
+import type { Database, Json } from "@/lib/supabase/database.types";
 
 /**
  * The post maker's work (Trevor, 2026-12-25; CLAUDE.md, "Post maker"): writing
@@ -36,7 +37,7 @@ import type { Json } from "@/lib/supabase/database.types";
  * pg_cron through /api/social/run.
  */
 
-type Result = { id?: string; state: "scheduled" | "sent" | "error"; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string; /** Sent again with the ending's picture after Instagram refused the clip. */ still?: boolean };
+type Result = { id?: string; state: /** In Buffer, waiting for its time. */ "scheduled" | "sent" | "error" | /** He took it out of Buffer there, so it never goes out by itself. */ "removed"; /** The time Buffer has for it, once he moved it there. */ moved?: string; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string; /** Sent again with the ending's picture after Instagram refused the clip. */ still?: boolean };
 type Results = Partial<Record<Network, Result>>;
 type Db = ReturnType<typeof createServerJobClient>;
 
@@ -268,9 +269,17 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
   const account = key ? await bufferAccount(key).catch(message) : "Buffer isn't connected yet.";
   const { data: settings } = await db.from("social_settings").select("bio_ready").eq("id", true).single();
 
+  // Early ones wait while Buffer is full: its limit counts what he scheduled there himself too.
+  const soon = (post: { post_at: string | null }) => new Date(post.post_at!).getTime() < Date.now() + 20 * 60_000;
+  const waiting =
+    typeof account === "string" || posts.every(soon)
+      ? new Map<string, number>()
+      : await readPosts(key!, account.organizationId, account.channels.map((channel) => channel.id), new Date(Date.now() - DAY)).then(waitingIn, () => new Map<string, number>());
+
   const own: Partial<Record<Network, number>> = {};
   let sent = 0;
-  for (const post of posts) {
+  let held = 0;
+  for (const post of [...posts].sort((a, b) => a.post_at!.localeCompare(b.post_at!))) {
     const results = { ...(post.results as unknown as Results) };
     const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
     const content = post.content as unknown as Content;
@@ -280,6 +289,13 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     const connected = (post.networks as Network[]).filter((network) => typeof account !== "string" && account.channels.some((channel) => channel.service === network));
     const networks = connected.length ? connected : (post.networks as Network[]);
     const hand = typeof account === "string" ? null : handing(key!, account.organizationId);
+    const targets = typeof account === "string" ? [] : account.channels.filter((channel) => networks.includes(channel.service as Network));
+    if (!soon(post) && targets.some((channel) => (waiting.get(channel.id) ?? 0) >= MOST_SCHEDULED)) {
+      await db.from("social_posts").update({ status: "approved", claimed_at: null }).eq("id", post.id);
+      held += 1;
+      continue;
+    }
+    for (const channel of targets) waiting.set(channel.id, (waiting.get(channel.id) ?? 0) + 1);
     for (const network of networks) {
       if (results[network]?.id) continue;
       try {
@@ -298,12 +314,39 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     await save({ status: failed ? "failed" : "sent" });
     if (!failed) sent += 1;
   }
+  // Looked at again in three hours, or 15 minutes before a post's time, whichever comes first.
+  if (held) await db.from("social_settings").update({ early_from: new Date(Date.now() + 3 * 3_600_000).toISOString() }).eq("id", true);
   await countCalls(db, own, typeof account === "string" ? undefined : account.channels);
-  return { sent, failed: posts.length - sent };
+  return { sent, failed: posts.length - sent - held };
 }
 
-/** Reads back every post of the last 30 days: is it up, its link and its numbers. Clears the pictures of older ones. */
-export async function readResults(): Promise<{ read: number }> {
+/**
+ * Gives the next open times to posts from the bank, once the day's last one is
+ * out (private.request_social_run says when). Only posts he approved, only
+ * times nobody has: the database checks both again (fill_social_posts). The
+ * page shows what it did, and what stayed open, from `social_settings.fill`.
+ */
+export async function fillBank(secret: string, now = new Date()): Promise<{ filled: number; open: number }> {
+  const db = createServerJobClient();
+  const [{ data: settings }, { data: posts }] = await Promise.all([
+    db.from("social_settings").select("plan, planned").eq("id", true).single(),
+    db.from("social_posts").select("id, kind, status, post_at, created_at, starred_at, networks").in("status", ["draft", "banked", "approved", "sending", "sent", "failed"]).or(`post_at.is.null,post_at.gt.${new Date(now.getTime() - DAY).toISOString()}`),
+  ]);
+  if (!settings || !posts) throw new Error("Couldn't read the plan or the posts.");
+  const { fills, open } = fillTimes(settings.plan as unknown as Plan, posts as unknown as Waiting[], (settings.planned ?? []) as unknown as Planned[], now);
+  const { data: filled, error } = await db.rpc("fill_social_posts", { p_secret: secret, p_fills: fills.map(({ id, at }) => ({ id, at: at.toISOString() })) as unknown as Json, p_open: open });
+  if (error) throw new Error(`fill_social_posts: ${error.message}`);
+  const count = filled ?? 0;
+  return { filled: count, open: open + fills.length - count };
+}
+
+/**
+ * Reads back every post of the last 30 days, and those waiting in Buffer: is
+ * it up, its link and its numbers, or did he move it or take it out over there.
+ * Keeps what else he scheduled in Buffer, like the Friday video, for the
+ * calendar. Clears the pictures of older posts.
+ */
+export async function readResults(known?: { organizationId: string; channels: Channel[] }): Promise<{ read: number }> {
   const db = createServerJobClient();
   const key = process.env.BUFFER_API_KEY;
   if (!key) return { read: 0 };
@@ -316,19 +359,22 @@ export async function readResults(): Promise<{ read: number }> {
     await db.from("social_posts").update({ pictures: [] }).eq("id", post.id);
   }
 
-  const { data: posts } = await db.from("social_posts").select("id, status, results, caption, tags, pictures, content").in("status", ["sent", "failed"]).gt("post_at", since.toISOString()).lt("post_at", now.toISOString());
-  if (!posts?.length) return { read: 0 };
+  const { data: posts } = await db.from("social_posts").select("id, status, post_at, updated_at, results, caption, tags, pictures, content").in("status", ["sent", "failed"]).gt("post_at", since.toISOString());
+  if (!posts) return { read: 0 };
   let there;
   let channels: Channel[] | undefined;
   let organizationId = "";
   try {
-    const account = await bufferAccount(key);
+    const account = known ?? (await bufferAccount(key));
     ({ channels, organizationId } = account);
     // A day of room on each side of the 30.
     there = await readPosts(key, organizationId, channels.map((channel) => channel.id), new Date(since.getTime() - DAY));
   } finally {
     await countCalls(db, {}, channels);
   }
+  const ours = new Set(posts.flatMap((post) => Object.values(post.results as unknown as Results).map((result) => result.id)));
+  const { data: before } = await db.from("social_settings").select("planned").eq("id", true).single();
+  await db.from("social_settings").update({ planned: planned([...there.values()].filter((post) => !ours.has(post.id)), channels, (before?.planned ?? []) as unknown as Planned[], now) as unknown as Json }).eq("id", true);
   let read = 0;
   for (const post of posts) {
     const results = { ...(post.results as unknown as Results) };
@@ -340,12 +386,16 @@ export async function readResults(): Promise<{ read: number }> {
         ...result,
         ...(found
           ? {
-              state: found.status === "error" ? "error" : "sent",
+              state: found.status === "error" ? "error" : found.status === "sent" ? "sent" : "scheduled",
               link: found.externalLink ?? result.link,
               ...(found.status === "error" ? { error: found.error?.message ?? "The network refused it." } : {}),
               ...(found.metrics?.length ? { metrics: Object.fromEntries(found.metrics.map((metric) => [metric.type, metric.value])) } : {}),
+              moved: found.status === "scheduled" && found.dueAt && Math.abs(new Date(found.dueAt).getTime() - new Date(post.post_at!).getTime()) > 60_000 ? found.dueAt : undefined,
             }
-          : {}),
+          : // Gone from Buffer without going out: his doing, so it's never sent again by itself.
+            result.state === "scheduled"
+            ? { state: "removed" as const, moved: undefined }
+            : {}),
         read_at: now.toISOString(),
       };
       if (found) read += 1;
@@ -365,9 +415,71 @@ export async function readResults(): Promise<{ read: number }> {
       }
       status = "failed";
     }
-    await db.from("social_posts").update({ results: results as unknown as Json, status }).eq("id", post.id);
+    // Not over a change he made while this was reading.
+    await db.from("social_posts").update({ results: results as unknown as Json, status }).eq("id", post.id).eq("updated_at", post.updated_at);
   }
   return { read };
+}
+
+/** The posts in Buffer that aren't this page's, a line each for all their networks; the past ones stay a month, for the calendar. */
+export function planned(posts: { dueAt: string | null; text: string; via: string; channelId: string; status: string }[], channels: Channel[], before: Planned[], now: Date): Planned[] {
+  const found = new Map<string, Planned>();
+  for (const { dueAt, text, via, channelId, status } of posts) {
+    if (!dueAt || via === "network" || status === "error") continue;
+    const title = text.trim().split("\n")[0].slice(0, 80) || "A post in Buffer";
+    const service = channels.find((channel) => channel.id === channelId)?.service;
+    const key = `${dueAt.slice(0, 16)} ${title}`;
+    const one = found.get(key) ?? { at: dueAt, title, networks: [] };
+    if (service && !one.networks.includes(service)) one.networks.push(service);
+    found.set(key, one);
+  }
+  const past = before.filter((one) => new Date(one.at) < now && now.getTime() - new Date(one.at).getTime() < 30 * DAY && !found.has(`${one.at.slice(0, 16)} ${one.title}`));
+  return [...past, ...found.values()].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** What he can change on a post, also once it's in Buffer. */
+export type Change = Partial<Pick<Database["public"]["Tables"]["social_posts"]["Update"], "content" | "caption" | "tags" | "post_at" | "networks" | "ending_auto" | "status" | "results">>;
+
+/**
+ * A change to a post that waits in Buffer: it's taken out there first, then
+ * changed here, and the next run (every five minutes) puts it back as it is
+ * now, or doesn't: with new words it needs his OK again, and in the bank it has
+ * no date. Refused once it's about to go out. When Buffer doesn't answer,
+ * nothing changes here either.
+ */
+export async function changePost(id: string, change: Change) {
+  const db = createServerJobClient();
+  const key = process.env.BUFFER_API_KEY;
+  if (!key) throw new Error("Buffer isn't connected yet.");
+  // "sending" holds it: no run takes it and no second change starts.
+  const { data: post } = await db
+    .from("social_posts")
+    .update({ status: "sending", claimed_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "sent")
+    .gt("post_at", new Date(Date.now() + 3 * 60_000).toISOString())
+    .select()
+    .maybeSingle();
+  if (!post) throw new Error("It's about to go out, or it's out already. Change it in Buffer, or on the network itself.");
+  const results = { ...(post.results as unknown as Results) };
+  try {
+    for (const [network, result] of Object.entries(results) as [Network, Result][]) {
+      if (!result.id || result.state === "removed") continue;
+      if (result.state !== "scheduled") throw new Error(`It's out on ${network} already.`);
+      await deletePost(key, result.id);
+      results[network] = { ...result, state: "removed" };
+    }
+  } catch (err) {
+    await db.from("social_posts").update({ status: "sent", results: results as unknown as Json }).eq("id", id);
+    throw err;
+  } finally {
+    await countCalls(db);
+  }
+  const { data: saved, error } = await db.from("social_posts").update({ status: "approved", claimed_at: null, ...change, results: {} }).eq("id", id).select().single();
+  if (!error) return saved;
+  // Out of Buffer but not changed: it goes back as it was.
+  await db.from("social_posts").update({ status: "approved", claimed_at: null, results: {} }).eq("id", id);
+  throw new Error(error.message);
 }
 
 /**
@@ -392,5 +504,7 @@ export async function connections(networks: readonly Network[]) {
       answers[network] = message(err);
     }
   }
+  // He's on the page: what he moved or took out in Buffer shows right away.
+  if (typeof account !== "string") await readResults(account).catch((err) => console.error("[social] reading Buffer back failed:", err));
   return { ...answers, accounts };
 }

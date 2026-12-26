@@ -371,25 +371,34 @@ export type Database = {
           auto_draft: boolean
           bio_ready: boolean
           buffer: Json | null
+          early_from: string | null
+          fill: Json | null
           id: boolean
           networks: string[]
           plan: Json
+          planned: Json
         }
         Insert: {
           auto_draft?: boolean
           bio_ready?: boolean
           buffer?: Json | null
+          early_from?: string | null
+          fill?: Json | null
           id?: boolean
           networks?: string[]
           plan?: Json
+          planned?: Json
         }
         Update: {
           auto_draft?: boolean
           bio_ready?: boolean
           buffer?: Json | null
+          early_from?: string | null
+          fill?: Json | null
           id?: boolean
           networks?: string[]
           plan?: Json
+          planned?: Json
         }
         Relationships: []
       }
@@ -779,6 +788,10 @@ export type Database = {
       star_social_post: {
         Args: { p_id: string; p_starred: boolean; p_moves?: Json }
         Returns: Database["public"]["Tables"]["social_posts"]["Row"][]
+      }
+      fill_social_posts: {
+        Args: { p_secret: string; p_fills: Json; p_open: number }
+        Returns: number
       }
       claim_social_posts: {
         Args: { p_secret: string }

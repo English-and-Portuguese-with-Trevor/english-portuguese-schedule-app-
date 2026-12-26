@@ -162,9 +162,15 @@ export async function createPost(
   return made.post.id;
 }
 
-export type SentPost = {
+export type BufferPost = {
   id: string;
+  /** "scheduled", "sending", "sent" or "error"; one he deletes or turns into a draft there is in no answer. */
   status: string;
+  dueAt: string | null;
+  channelId: string;
+  text: string;
+  /** "network" for what he posted outside Buffer. */
+  via: string;
   externalLink: string | null;
   error: { message: string } | null;
   metrics: Metric[] | null;
@@ -172,24 +178,39 @@ export type SentPost = {
 
 const POSTS = `query ($first: Int, $after: String, $input: PostsInput!) {
   posts(first: $first, after: $after, input: $input) {
-    edges { node { id status externalLink error { message } metrics { type value } } }
+    edges { node { id status dueAt channelId text via externalLink error { message } metrics { type value } } }
     pageInfo { endCursor hasNextPage }
   }
 }`;
 
-/** Every post since `since` that went out or was refused, with its link and numbers: a hundred a request. */
-export async function readPosts(key: string, organizationId: string, channelIds: string[], since: Date): Promise<Map<string, SentPost>> {
-  const found = new Map<string, SentPost>();
+/** Every post since `since`, the ones still waiting in Buffer too, with its time, link and numbers: a hundred a request. */
+export async function readPosts(key: string, organizationId: string, channelIds: string[], since: Date): Promise<Map<string, BufferPost>> {
+  const found = new Map<string, BufferPost>();
   let after: string | null = null;
   for (let page = 0; page < 6; page++) {
-    const { posts }: { posts: { edges: { node: SentPost }[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } } } = await gql(key, POSTS, {
+    const { posts }: { posts: { edges: { node: BufferPost }[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } } } = await gql(key, POSTS, {
       first: 100,
       after,
-      input: { organizationId, filter: { status: ["sent", "error"], channelIds, startDate: since.toISOString() } },
+      input: { organizationId, filter: { status: ["scheduled", "sending", "sent", "error"], channelIds, startDate: since.toISOString() } },
     });
     for (const { node } of posts.edges) found.set(node.id, node);
     if (!posts.pageInfo.hasNextPage) break;
     after = posts.pageInfo.endCursor;
   }
   return found;
+}
+
+/** Buffer's free plan holds this many scheduled posts an account; one more is refused. */
+export const MOST_SCHEDULED = 10;
+/** How many posts wait in Buffer for each account, the ones he put there by hand included. */
+export function waitingIn(posts: Map<string, BufferPost>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { status, channelId } of posts.values()) if (status === "scheduled") counts.set(channelId, (counts.get(channelId) ?? 0) + 1);
+  return counts;
+}
+
+/** Takes a post that hasn't gone out yet back out of Buffer. One that isn't there any more is fine too. */
+export async function deletePost(key: string, id: string): Promise<void> {
+  const { deletePost: done } = await gql<{ deletePost: { id?: string; message?: string } }>(key, "mutation ($input: DeletePostInput!) { deletePost(input: $input) { ... on DeletePostSuccess { id } ... on MutationError { message } } }", { input: { id } });
+  if (!done.id && !/not found|doesn.t exist|does not exist/i.test(done.message ?? "")) throw new Error(`Buffer: ${done.message ?? "didn't take the post back"}`);
 }

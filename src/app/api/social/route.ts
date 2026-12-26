@@ -2,12 +2,12 @@ import { z } from "zod";
 
 import { checkAdmin } from "@/lib/auth/require-admin";
 import { NETWORKS } from "@/lib/social";
-import { connections, draftPosts } from "@/lib/social-jobs";
+import { changePost, connections, draftPosts, type Change } from "@/lib/social-jobs";
 import { createClient } from "@/lib/supabase/server";
 
 // The post maker (landing repo, englishandportuguesewithtrevor.com/posts/)
 // calls this for what the page can't do itself: writing drafts (the AI key)
-// and asking Buffer which accounts are connected. Trevor only, the same check as /api/admin. Nothing is posted
+// asking Buffer which accounts are connected, and changing a post that waits in Buffer. Trevor only, the same check as /api/admin. Nothing is posted
 // from here: only pg_cron's run sends, and only posts he approved.
 const SITE_ORIGIN = "https://englishandportuguesewithtrevor.com";
 
@@ -25,6 +25,22 @@ const CORS = {
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("draft") }),
   z.object({ action: z.literal("connections") }),
+  z.object({
+    action: z.literal("change"),
+    id: z.uuid(),
+    change: z
+      .object({
+        content: z.record(z.string(), z.unknown()),
+        caption: z.string().min(1).max(1500),
+        tags: z.array(z.string().max(60)).max(30),
+        post_at: z.iso.datetime({ offset: true }).nullable(),
+        networks: z.array(z.enum(NETWORKS)),
+        ending_auto: z.string().max(40).nullable(),
+        status: z.enum(["approved", "banked", "draft"]),
+      })
+      .partial()
+      .strict(),
+  }),
 ]);
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: CORS });
@@ -41,6 +57,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return json({ error: "Bad request." }, 400);
   try {
     if (parsed.data.action === "draft") return json(await draftPosts(admin.adminId));
+    if (parsed.data.action === "change") return json({ post: await changePost(parsed.data.id, parsed.data.change as Change) });
     return json(await connections(NETWORKS));
   } catch (error) {
     console.error("[api/social] failed:", error);

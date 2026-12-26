@@ -1,0 +1,59 @@
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+
+import { type Kind, openings, type Plan, TIME_ZONE } from "@/lib/social";
+
+/**
+ * The bank fills the calendar by itself (Trevor, 2026-12-26: "bank posts will
+ * fill automatically after all posts have been completed for the day"): which
+ * approved posts take which of the plan's open times, up to two weeks
+ * ahead (his ask the same day, once Buffer always has the next day's). The same picks as the button on his page (`soon` and `fromBank`
+ * in the landing repo's src/posts/posts.js): starred ones first, in the order
+ * he starred them, then one of the opening's own type, else the oldest. The
+ * week's review waits while the week's others do, since it looks back at them.
+ */
+const DAYS_AHEAD = 14;
+export type Waiting = { id: string; kind: string; status: string; post_at: string | null; created_at: string; starred_at: string | null; networks: string[] };
+
+const dayOf = (at: Date) => formatInTimeZone(at, TIME_ZONE, "yyyy-MM-dd");
+const HOLDS_TIME = ["approved", "sending", "sent", "failed"];
+
+/** What he scheduled in Buffer himself, like the Friday video (`social_settings.planned`). */
+export type Planned = { at: string; title: string; networks: string[] };
+
+/**
+ * The times of the plan that those take (Trevor, 2026-12-26: "the weekly Friday
+ * videos should count as a post"): the nearest one of their day, so a 6 PM
+ * video stands in for the 5 PM post.
+ */
+export function plannedTimes(plan: Plan, planned: Planned[]): Date[] {
+  return planned.flatMap(({ at }) => {
+    const time = new Date(at);
+    const day = dayOf(time);
+    const slots = (plan[Number(formatInTimeZone(time, TIME_ZONE, "i")) % 7] ?? []).map((slot) => fromZonedTime(`${day}T${slot.time}:00`, TIME_ZONE));
+    const far = (slot: Date) => Math.abs(slot.getTime() - time.getTime());
+    return slots.length ? [slots.reduce((a, b) => (far(b) < far(a) ? b : a))] : [];
+  });
+}
+
+export function fillTimes(plan: Plan, posts: Waiting[], planned: Planned[], now = new Date()): { fills: { id: string; at: Date }[]; open: number } {
+  const banked = posts.filter((p) => p.status === "banked" && p.networks.length).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // Drafts written after it are the next week's, which it doesn't look back at.
+  const early = (p: Waiting) => posts.some((other) => (other.status === "draft" || (other.status === "banked" && !other.networks.length)) && other.created_at < p.created_at);
+  const list = banked.filter((p) => p.kind !== "review" || p.starred_at || !early(p));
+  const taken = posts.filter((p) => HOLDS_TIME.includes(p.status) && p.post_at).map((p) => new Date(p.post_at!)).concat(plannedTimes(plan, planned));
+  const last = dayOf(new Date(now.getTime() + DAYS_AHEAD * 86_400_000));
+  const free = openings(now, plan, taken, Math.max(80, list.length));
+  const soon = (slot: { at: Date }) => dayOf(slot.at) <= last;
+
+  const stars = list.filter((p) => p.starred_at).sort((a, b) => a.starred_at!.localeCompare(b.starred_at!));
+  const reviews = list.filter((p) => p.kind === "review" && !p.starred_at);
+  const rest = list.filter((p) => p.kind !== "review" && !p.starred_at);
+  const take = (kind: Kind, i: number, count: number) => {
+    if (stars.length) return stars.shift()!;
+    const pool = i < count - reviews.length && rest.length ? rest : reviews.length ? reviews : rest;
+    return pool.splice(Math.max(0, pool.findIndex((p) => p.kind === kind)), 1)[0];
+  };
+  const slots = free.slice(0, list.length);
+  const fills = slots.map(({ at, kind }, i) => ({ id: take(kind, i, slots.length).id, at })).filter(soon);
+  return { fills, open: free.filter(soon).length - fills.length };
+}
