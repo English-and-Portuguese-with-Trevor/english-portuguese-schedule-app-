@@ -18,7 +18,7 @@ const dayOf = (at: Date) => formatInTimeZone(at, TIME_ZONE, "yyyy-MM-dd");
 const HOLDS_TIME = ["approved", "sending", "sent", "failed"];
 
 /** What he scheduled in Buffer himself, like the Friday video (`social_settings.planned`). */
-export type Planned = { at: string; title: string; networks: string[] };
+export type Planned = { at: string; title: string; networks: string[]; /** How it went on each. */ results?: Record<string, { state: string; link?: string; error?: string }> };
 
 /**
  * The times of the plan that those take (Trevor, 2026-12-26: "the weekly Friday

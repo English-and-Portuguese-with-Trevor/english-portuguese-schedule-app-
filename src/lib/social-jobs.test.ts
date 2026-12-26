@@ -208,7 +208,7 @@ describe("a post that waits in Buffer", () => {
     expect(last()).toMatchObject({ status: "sent", results: { instagram: { state: "scheduled", moved: later }, tiktok: { state: "removed" } } });
     expect(mocks.createPost).not.toHaveBeenCalled();
     // The one that isn't ours is kept for the calendar.
-    expect(mocks.settings.map(({ fields }) => fields.planned).find(Boolean)).toEqual([{ at: later, title: "The party", networks: ["instagram"] }]);
+    expect(mocks.settings.map(({ fields }) => fields.planned).find(Boolean)).toEqual([{ at: later, title: "The party", networks: ["instagram"], results: { instagram: { state: "scheduled" } } }]);
   });
   it("comes out of Buffer before it changes, and goes back at the next run", async () => {
     mocks.rows.changed = [inBuffer];

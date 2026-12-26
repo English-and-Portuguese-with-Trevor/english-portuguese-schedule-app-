@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { askClaude, LIMITS, modelFor, turnCost } from "@/lib/ai";
-import { type Asset, bufferAccount, type Channel, channelFor, createPost, lastAllowance, metadataFor, deletePost, MOST_SCHEDULED, readPosts, Refused, takeCalls, uploadAsset, waitingIn } from "@/lib/buffer";
+import { type Asset, bufferAccount, type BufferPost, type Channel, channelFor, createPost, lastAllowance, metadataFor, deletePost, MOST_SCHEDULED, readPosts, Refused, takeCalls, uploadAsset, waitingIn } from "@/lib/buffer";
 import { createServerJobClient } from "@/lib/integration-status";
 import { siteFile } from "@/lib/site-files";
 import {
@@ -37,7 +37,7 @@ import type { Database, Json } from "@/lib/supabase/database.types";
  * pg_cron through /api/social/run.
  */
 
-type Result = { id?: string; state: /** In Buffer, waiting for its time. */ "scheduled" | "sent" | "error" | /** He took it out of Buffer there, so it never goes out by itself. */ "removed"; /** The time Buffer has for it, once he moved it there. */ moved?: string; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string; /** Sent again with the ending's picture after Instagram refused the clip. */ still?: boolean };
+type Result = { id?: string; state: /** In Buffer, waiting for its time. */ "scheduled" | "sent" | "error" | /** He took it out of Buffer there, so it never goes out by itself. */ "removed"; /** The time Buffer has for it, once he moved it there. */ moved?: string; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string; /** When it was first seen to be out, refused or gone. */ at?: string; /** Sent again with the ending's picture after Instagram refused the clip. */ still?: boolean };
 type Results = Partial<Record<Network, Result>>;
 type Db = ReturnType<typeof createServerJobClient>;
 
@@ -305,7 +305,7 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
         results[network] = { id: await deliver(key!, network, channel, going, hand), state: "scheduled" };
       } catch (err) {
         console.error(`[social] ${network} failed:`, err);
-        results[network] = { state: "error", error: message(err) };
+        results[network] = { state: "error", error: message(err), at: new Date().toISOString() };
       }
       // Saved after each one, so a job that dies never forgets what it already sent.
       await save();
@@ -382,7 +382,7 @@ export async function readResults(known?: { organizationId: string; channels: Ch
     for (const [network, result] of Object.entries(results) as [Network, Result][]) {
       if (!result.id) continue;
       const found = there.get(result.id);
-      results[network] = {
+      const next: Result = {
         ...result,
         ...(found
           ? {
@@ -398,6 +398,7 @@ export async function readResults(known?: { organizationId: string; channels: Ch
             : {}),
         read_at: now.toISOString(),
       };
+      results[network] = next.state !== result.state && next.state !== "scheduled" ? { ...next, at: now.toISOString() } : next;
       if (found) read += 1;
       if (found?.status !== "error") continue;
       const content = post.content as unknown as Content;
@@ -421,16 +422,21 @@ export async function readResults(known?: { organizationId: string; channels: Ch
   return { read };
 }
 
-/** The posts in Buffer that aren't this page's, a line each for all their networks; the past ones stay a month, for the calendar. */
-export function planned(posts: { dueAt: string | null; text: string; via: string; channelId: string; status: string }[], channels: Channel[], before: Planned[], now: Date): Planned[] {
-  const found = new Map<string, Planned>();
-  for (const { dueAt, text, via, channelId, status } of posts) {
-    if (!dueAt || via === "network" || status === "error") continue;
+/**
+ * The posts in Buffer that aren't this page's, a line each for all their
+ * networks, with how each one went (`results`, as on a post), so a Friday video
+ * that missed shows as missed. The past ones stay a month, for the calendar.
+ */
+export function planned(posts: Pick<BufferPost, "dueAt" | "text" | "via" | "channelId" | "status" | "externalLink" | "error">[], channels: Channel[], before: Planned[], now: Date): Planned[] {
+  const found = new Map<string, Required<Planned>>();
+  for (const { dueAt, text, via, channelId, status, externalLink, error } of posts) {
+    if (!dueAt || via === "network") continue;
     const title = text.trim().split("\n")[0].slice(0, 80) || "A post in Buffer";
     const service = channels.find((channel) => channel.id === channelId)?.service;
     const key = `${dueAt.slice(0, 16)} ${title}`;
-    const one = found.get(key) ?? { at: dueAt, title, networks: [] };
+    const one: Required<Planned> = found.get(key) ?? { at: dueAt, title, networks: [], results: {} };
     if (service && !one.networks.includes(service)) one.networks.push(service);
+    if (service) one.results[service] = status === "error" ? { state: "error", error: error?.message ?? "The network refused it." } : { state: status === "sent" ? "sent" : "scheduled", ...(externalLink ? { link: externalLink } : {}) };
     found.set(key, one);
   }
   const past = before.filter((one) => new Date(one.at) < now && now.getTime() - new Date(one.at).getTime() < 30 * DAY && !found.has(`${one.at.slice(0, 16)} ${one.title}`));
