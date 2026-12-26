@@ -38,6 +38,18 @@ describe("filling the next days from the bank", () => {
     expect(times([...open, ...list]).at(-1)![1]).toBe(friday.post_at);
     expect(fillTimes(plan, [...open, ...list], [party], now).fills.map((f) => f.at.toISOString())).toEqual([at(30, "16"), "2026-12-31T00:00:00.000Z"]);
   });
+  it("keeps a pending Friday video's evening open until two days before, or until it's in Buffer", () => {
+    const pending = [{ day: "2027-01-08", title: "Que gato!" }];
+    const evening = "2027-01-09T00:00:00.000Z";
+    const open = full.filter((p) => p.post_at !== evening);
+    const list = [banked(), banked(), banked()];
+    const filled = (when: Date, planned: Parameters<typeof fillTimes>[2] = []) => fillTimes(plan, [...open, ...list], planned, when, pending).fills.map((f) => f.at.toISOString());
+    expect(times([...open, ...list]).map(([, t]) => t)).toContain(evening);
+    expect(filled(now)).not.toContain(evening);
+    expect(filled(new Date("2027-01-06T00:05:00Z"))).not.toContain(evening);
+    expect(filled(new Date("2027-01-07T00:05:00Z"))).toContain(evening);
+    expect(filled(now, [{ at: "2027-01-09T01:00:00.000Z", title: "Que gato!", networks: ["instagram"] }])).not.toContain(evening);
+  });
   it("leaves drafts alone, one with every network off, and the review while others wait", () => {
     const review = banked({ kind: "review" });
     const before = banked({ status: "draft", created_at: "2026-12-24T00:00:00Z" });

@@ -1,3 +1,4 @@
+import { addDays } from "date-fns";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
 import { type Kind, openings, type Plan, TIME_ZONE } from "@/lib/social";
@@ -35,12 +36,29 @@ export function plannedTimes(plan: Plan, planned: Planned[]): Date[] {
   });
 }
 
-export function fillTimes(plan: Plan, posts: Waiting[], planned: Planned[], now = new Date()): { fills: { id: string; at: Date }[]; open: number } {
+/** A Friday video still being made (`social_settings.pending`): nothing of it is scheduled until Trevor has the final one. */
+export type Pending = { day: string; title: string };
+
+/**
+ * The last time of a pending video's day, kept open for it until two days
+ * before; then the bank may take it. Once the video is in Buffer, `planned` has
+ * it instead (alsoHeld in the landing repo's posts.js).
+ */
+export function pendingTimes(plan: Plan, pending: Pending[], planned: Planned[], now: Date): Date[] {
+  return pending.flatMap(({ day }) => {
+    const noon = fromZonedTime(`${day}T12:00:00`, TIME_ZONE);
+    if (dayOf(addDays(now, 2)) >= day || planned.some(({ at }) => dayOf(new Date(at)) === day)) return [];
+    const last = (plan[Number(formatInTimeZone(noon, TIME_ZONE, "i")) % 7] ?? []).map((slot) => slot.time).sort().at(-1);
+    return last ? [fromZonedTime(`${day}T${last}:00`, TIME_ZONE)] : [];
+  });
+}
+
+export function fillTimes(plan: Plan, posts: Waiting[], planned: Planned[], now = new Date(), pending: Pending[] = []): { fills: { id: string; at: Date }[]; open: number } {
   const banked = posts.filter((p) => p.status === "banked" && p.networks.length).sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Drafts written after it are the next week's, which it doesn't look back at.
   const early = (p: Waiting) => posts.some((other) => (other.status === "draft" || (other.status === "banked" && !other.networks.length)) && other.created_at < p.created_at);
   const list = banked.filter((p) => p.kind !== "review" || p.starred_at || !early(p));
-  const taken = posts.filter((p) => HOLDS_TIME.includes(p.status) && p.post_at).map((p) => new Date(p.post_at!)).concat(plannedTimes(plan, planned));
+  const taken = posts.filter((p) => HOLDS_TIME.includes(p.status) && p.post_at).map((p) => new Date(p.post_at!)).concat(plannedTimes(plan, planned), pendingTimes(plan, pending, planned, now));
   const last = dayOf(new Date(now.getTime() + DAYS_AHEAD * 86_400_000));
   const free = openings(now, plan, taken, Math.max(80, list.length));
   const soon = (slot: { at: Date }) => dayOf(slot.at) <= last;

@@ -375,6 +375,7 @@ export type Database = {
           fill: Json | null
           id: boolean
           networks: string[]
+          pending: Json
           plan: Json
           planned: Json
         }
@@ -386,6 +387,7 @@ export type Database = {
           fill?: Json | null
           id?: boolean
           networks?: string[]
+          pending?: Json
           plan?: Json
           planned?: Json
         }
@@ -397,6 +399,7 @@ export type Database = {
           fill?: Json | null
           id?: boolean
           networks?: string[]
+          pending?: Json
           plan?: Json
           planned?: Json
         }
