@@ -42,7 +42,7 @@ export const BATCH = 2;
 export type Card = { front: string; back: string; example?: string | null };
 export type Lesson = { id: string; title: string; deck?: string };
 export type Block = Record<string, unknown> & { kind: string };
-export type Slide = { tone: string; next?: string; banner?: string; blocks?: Block[]; turn?: { ask: string; en: string; line: string; chips?: string[][] } };
+export type Slide = { tone: string; next?: string; banner?: string; friends?: string[]; blocks?: Block[]; turn?: { ask: string; en: string; line: string; chips?: string[][] } };
 export type Page = { point: string; quiz: { ask: string; options: string[]; answer: number; why: string }[] };
 export type Content = {
   lesson: { id: string; title: string };
@@ -126,8 +126,25 @@ export function pickTopics(openings: { at: Date; kind: Kind }[], { lessons, expr
   });
 }
 
-/** The drawings the pictures can hold: ART in the landing repo's src/posts/flow.js. */
-const ART = ["cow", "coin", "jar", "cup", "bread", "juice", "bank", "sofa", "phone", "calendar", "gift", "skewer", "pizza", "suitcase", "shoe", "plate", "umbrella", "trees", "face-happy", "face-hungry", "face-thirsty", "face-sleepy", "face-cold", "face-hot", "face-afraid", "face-hurry"];
+/** The twelve friends who stand on the pictures, in their poses: FRIENDS in the landing repo's src/posts/friends.js, whose files have these names. */
+const POSES = ["drama", "hair-flip", "laughing", "on-the-phone", "pointing", "shocked", "ta-da", "whispering", "wink"];
+const FRIENDS: Record<string, [who: string, poses: string[]]> = {
+  duda: ["27, from Rio, always late, big laugh", ["begging", "dancing", "excited", "in-a-hurry", "laughing", "oops", "pointing", "sleepy", "voice-message"]],
+  nanda: ["31, runs a bakery, warm", ["delicious", "hello", "knowing", "laughing", "offering-bread", "offering-coffee", "pointing", "surprised", "touched"]],
+  livia: ["29, a nurse, dry and direct", ["doubtful", "drinking", "eye-roll", "no", "pointing", "reading-phone", "shocked", "sleepy", "thumbs-up"]],
+  caio: ["28, a musician, never in a hurry", ["annoyed", "cold", "feeling-it", "guitar", "laughing", "on-time", "pointing", "storytelling", "thinking"]],
+  teo: ["33, works in an office, stressed", ["afraid", "bad-news-phone", "coffee-happy", "confused", "exhausted", "pointing", "relieved", "sorry", "thumbs-up"]],
+  ben: ["30, American, learning Portuguese like the readers", ["aha", "confused", "hello", "hot", "pointing", "proud", "shrug", "thirsty", "writing"]],
+  lucas: ["28, reads a lot, can't decide", ["calm-down", "explaining", "facepalm", "laughing", "pointing", "reading", "surprised", "thinking", "undecided"]],
+  rafael: ["30, sporty, always hungry", ["clapping", "come-here", "drinking", "hungry", "lets-go", "me", "pointing", "sulking", "winning"]],
+  diego: ["26, a photographer, shy", ["about-to-speak", "hiding", "listening", "pointing", "showing-photo", "shy-smile", "surprised", "taking-photo", "thinking"]],
+  ana: ["27, cheerful, brings snacks and an umbrella", ["bravo", "counting", "hug", "hurt-smile", "listening", "offering-food", "pointing", "umbrella", "worried"]],
+  camila: ["29, glamorous and sure of herself; tailored for every day, evening for parties and dates", ["tailored", "evening"].flatMap((look) => POSES.map((pose) => `${look}-${pose}`))],
+  juliana: ["31, organized, explains well", ["explaining", "in-charge", "laughing", "patient", "pointing", "thinking", "thumbs-up", "welcome", "writing"]],
+};
+const CAST = new Set(Object.entries(FRIENDS).flatMap(([name, [, poses]]) => poses.map((pose) => `${name}-${pose}`)));
+/** A post always opens with someone, so one the writer left empty gets a face that fits any question. */
+const ANYONE = "lucas-thinking";
 const TONES = ["blue", "forest", "coral", "yellow", "cream", "sage", "ice", "blush"];
 
 /** A whole post as the AI should write it. */
@@ -135,11 +152,11 @@ const EXAMPLE = {
   title: "Em + a = na",
   hook: "One of these is wrong",
   slides: [
-    { tone: "coral", next: "Found it?", blocks: [{ kind: "head", text: "One of these\nis *wrong.*" }, { kind: "options", pt: true, list: ["Moro no Brasil.", "Estou em a praia.", "Trabalho em casa."] }] },
-    { tone: "cream", next: "The other three", banner: "It's B.", blocks: [{ kind: "fix", wrong: "em a praia", right: "*na* praia" }, { kind: "sub", text: "~Em~ is in, on or at. When ~a~ (the) comes next, they join up: *em + a = na.*" }] },
+    { tone: "coral", friends: ["juliana-thinking"], next: "Found it?", blocks: [{ kind: "head", text: "One of these\nis *wrong.*" }, { kind: "options", pt: true, list: ["Moro no Brasil.", "Estou em a praia.", "Trabalho em casa."] }] },
+    { tone: "cream", friends: ["juliana-thumbs-up"], next: "The other three", banner: "It's B.", blocks: [{ kind: "fix", wrong: "em a praia", right: "*na* praia" }, { kind: "sub", text: "~Em~ is in, on or at. When ~a~ (the) comes next, they join up: *em + a = na.*" }] },
     { tone: "sage", next: "Now this one", blocks: [{ kind: "head", text: "The same with *o, os, as*" }, { kind: "rows", list: [["*no* parque", "em + o: at the park"], ["*nos* hotéis", "em + os: in the hotels"], ["*nas* lojas", "em + as: in the stores"]] }] },
-    { tone: "yellow", next: "Your turn", blocks: [{ kind: "head", text: "So why is this\none *right?*" }, { kind: "pt", text: "em casa" }, { kind: "sub", text: "At home. On its own, ~casa~ takes no ~a,~ so there's nothing to join." }] },
-    { tone: "ice", turn: { ask: "Onde você está agora?", en: "Where are you right now?", line: "Estou ______.", chips: ["em casa", "no trabalho", "na escola"] } },
+    { tone: "yellow", friends: ["livia-sleepy"], next: "Your turn", blocks: [{ kind: "head", text: "So why is this\none *right?*" }, { kind: "pt", text: "em casa" }, { kind: "sub", text: "At home. On its own, ~casa~ takes no ~a,~ so there's nothing to join." }] },
+    { tone: "ice", friends: ["duda-voice-message"], turn: { ask: "Onde você está agora?", en: "Where are you right now?", line: "Estou ______.", chips: ["em casa", "no trabalho", "na escola"] } },
   ],
   caption: "Two little words that don't stand next to each other: \"em\" (in, on, at) and \"a\" (the). They join up and become \"na\". So you're \"na praia\", at the beach.\n\nYour own home works differently: \"em casa\", with nothing to join.\n\nOnde você está agora? (Where are you right now?)",
   tags: ["brazilianportuguese", "learnportuguese", "portuguesemistakes", "portuguesegrammar"],
@@ -180,7 +197,8 @@ The limits count what a reader sees, not the *stars*, ~waves~ and line breaks. F
   - {"kind":"fix","wrong":"","right":""} the wrong words crossed out over the right ones, at most 22 characters each.
   - {"kind":"rows","list":[["Portuguese","English"]]} two to four rows, at most 26 and 38 characters.
   - {"kind":"cols","list":[{"pt":"","en":"","note":""},{"pt":"","en":"","note":""}]} two things side by side, at most 16, 24 and 34 characters.
-  - {"kind":"art","name":""} a drawing, one of: ${ART.join(", ")}. Only when it shows what the slide is about. At most one a post, on a slide with at most two other blocks. A post with nothing on the list that fits is words and color alone.
+  Friends stand on the slides, drawn from the waist up in one pose: friends: ["duda-laughing"]. Slide 1 and the last slide always have one, and one or two slides between them do too when the slide has at most three blocks and no "rows" or "cols". Two only when two people talk, three only for a group. The pose must fit what that slide says: someone thirsty on a slide about being thirsty, someone confused where a learner would be. Under a chat bubble, it's the person talking. Use at least three different friends in a post, never the same pose twice. Their names never appear in the words. The friends and their poses, written as name-pose:
+${Object.entries(FRIENDS).map(([name, [who, poses]]) => `  - ${name} (${who}): ${poses.join(", ")}`).join("\n")}
   A slide that answers slide 1's question also has banner: "It's B." or the answer in at most 30 characters.
   In any text, *stars* color the words that matter, ~waves~ mark Portuguese inside an English line, and \\n breaks a line.
   The last slide has no next and no blocks, only turn: {"ask": the question in Portuguese (at most 45 characters), "en": its English, "line": the start of the answer with ______, "chips": up to three words or phrases}.
@@ -254,14 +272,18 @@ function block(raw: Record<string, unknown>): Block | null {
       const list = Array.isArray(raw.list) ? raw.list.map((c) => whole({ pt: text(c?.pt, 20), en: text(c?.en, 30), ...(c?.note ? { note: text(c.note, 44) } : {}) })) : [];
       return list.length === 2 && list.every(Boolean) ? { kind: "cols", list } : null;
     }
-    case "art":
-      return ART.includes(String(raw.name)) ? { kind: "art", name: String(raw.name) } : null;
     default:
       return null;
   }
 }
 
-function slide(raw: Record<string, unknown>, last: boolean): Slide | null {
+/** Up to three friends who exist; the first slide is never without one. */
+function cast(raw: unknown, first: boolean) {
+  const friends = (Array.isArray(raw) ? raw.map(String) : []).filter((name) => CAST.has(name)).slice(0, 3);
+  return friends.length ? { friends } : first ? { friends: [ANYONE] } : {};
+}
+
+function slide(raw: Record<string, unknown>, first: boolean, last: boolean): Slide | null {
   const tone = TONES.includes(String(raw?.tone)) ? String(raw.tone) : "cream";
   if (last) {
     const turn = (raw?.turn ?? {}) as Record<string, unknown>;
@@ -269,13 +291,13 @@ function slide(raw: Record<string, unknown>, last: boolean): Slide | null {
     // Two rows of chips at most, two short ones side by side.
     const rows = chips.length === 3 ? [chips.slice(0, 2), chips.slice(2)] : chips.length ? [chips] : [];
     const said = whole({ ask: text(turn.ask, 60), en: text(turn.en, 80), line: text(turn.line, 40) });
-    return said && { tone, turn: { ...said, ...(rows.length ? { chips: rows } : {}) } as Slide["turn"] };
+    return said && { tone, ...cast(raw?.friends, false), turn: { ...said, ...(rows.length ? { chips: rows } : {}) } as Slide["turn"] };
   }
   const blocks = Array.isArray(raw?.blocks) ? raw.blocks.map(block) : [];
   if (!blocks.length || blocks.length > 5 || blocks.some((one) => !one)) return null;
   const next = text(raw.next, 28);
   const banner = text(raw.banner, 36);
-  return { tone, ...(next ? { next } : {}), ...(banner ? { banner } : {}), blocks: blocks as Block[] };
+  return { tone, ...cast(raw.friends, first), ...(next ? { next } : {}), ...(banner ? { banner } : {}), blocks: blocks as Block[] };
 }
 
 /** Never in a post, whatever the AI writes: tu, links, promises. */
@@ -292,10 +314,11 @@ export function parsePosts(reply: string, topics: Topic[], names: string[] = [])
   const rows = Array.isArray(list) ? list : [];
   return topics.map((_, i) => {
     const row = rows[i] as Record<string, unknown> | undefined;
-    const said = JSON.stringify(row ?? "");
+    // The friends on the pictures have names too (a student may share one), so only the words are checked.
+    const said = JSON.stringify(row ?? "", (key, value) => (key === "friends" ? undefined : value));
     if (!row || NEVER.test(said) || hasName(said.replace(/\\n/g, " "), names)) return null;
     const raw = Array.isArray(row.slides) ? row.slides : [];
-    const slides = raw.map((one, n) => slide(one, n === raw.length - 1));
+    const slides = raw.map((one, n) => slide(one, n === 0, n === raw.length - 1));
     if (slides.length < 3 || slides.length > 6 || slides.some((one) => !one)) return null;
     const page = (row.page ?? {}) as Record<string, unknown>;
     const quiz = (Array.isArray(page.quiz) ? page.quiz : []).map((q) => {

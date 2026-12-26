@@ -47,6 +47,14 @@ describe("the AI's part", () => {
     expect(post!.slides[4].turn!.chips).toEqual([["em casa", "no trabalho"], ["na escola"]]);
     expect(finish(topic, post!)).toMatchObject({ key: "mistake:ar:Em + a = na", title: "Em + a = na", hook: "One of these is wrong" });
   });
+  it("puts only friends who exist on the pictures, and always one on the first", () => {
+    const post = example();
+    Object.assign(post.slides[0], { friends: ["bia-waving"] });
+    Object.assign(post.slides[1], { friends: ["ana-hug", "ben-flying", "camila-evening-wink"] });
+    // A student called Ana doesn't clash with the friend.
+    const [read] = parsePosts(JSON.stringify([post]), [topic], ["Ana", "Lucas"]);
+    expect(read!.slides.slice(0, 3).map((slide) => slide.friends)).toEqual([["lucas-thinking"], ["ana-hug", "camila-evening-wink"], undefined]);
+  });
   it("leaves out a post that's incomplete, breaks a rule or names a student", () => {
     const wrong = (change: (post: ReturnType<typeof example>) => void) => {
       const post = example();
