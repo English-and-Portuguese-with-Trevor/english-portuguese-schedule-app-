@@ -98,7 +98,7 @@ export async function uploadAsset(key: string, organizationId: string, url: stri
   const asset = (await res.json().catch(() => null)) as { id?: string; status?: string } | null;
   if (!res.ok || !asset?.id) throw new Error(`Buffer didn't take the file (${res.status}).`);
   let status = asset.status;
-  for (let pause = 5_000; status === "processing" && pause <= 20_000; pause *= 2) {
+  for (let pause = 5_000; status === "processing" && pause <= 40_000; pause *= 2) {
     await wait(pause);
     const { assets } = await gql<{ assets: { edges: { node: { id: string; status: string } }[] } }>(
       key,
@@ -130,10 +130,16 @@ const CREATE = `mutation ($input: CreatePostInput!) {
   }
 }`;
 
+/** Buffer read the post and said no, so nothing was made there: it can be tried again another way. */
+export class Refused extends Error {}
+
+/** One picture or clip on a post, in the order they swipe. */
+export type Asset = { image: { id: string } } | { video: { id: string } };
+
 /** Sends one post to one account, at `at` when that's still ahead, else now. Answers Buffer's post id. */
 export async function createPost(
   key: string,
-  post: { channelId: string; text: string; assets: { image: { id: string } }[]; metadata: unknown; at: Date },
+  post: { channelId: string; text: string; assets: Asset[]; metadata: unknown; at: Date },
   now = new Date(),
 ): Promise<string> {
   const ahead = post.at.getTime() - now.getTime() > 60_000;
@@ -147,7 +153,7 @@ export async function createPost(
       metadata: post.metadata,
     },
   });
-  if (!made.post) throw new Error(`Buffer: ${made.message ?? "refused the post"}`);
+  if (!made.post) throw new Refused(`Buffer: ${made.message ?? "refused the post"}`);
   return made.post.id;
 }
 

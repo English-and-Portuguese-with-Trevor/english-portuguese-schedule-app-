@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   updates: [] as { id: string; fields: Record<string, unknown> }[],
   settings: [] as { id: string; fields: Record<string, unknown> }[],
   rows: {} as Record<string, unknown[]>,
+  connected: ["instagram", "tiktok"],
   checkAdmin: vi.fn(),
   uploadAsset: vi.fn(async (_key: string, _org: string, url: string) => `asset:${url.split("/").pop()}`),
   createPost: vi.fn(async (_key: string, post: { channelId: string }) => `post:${post.channelId}`),
@@ -27,7 +28,7 @@ vi.mock("@/lib/integration-status", () => ({
 }));
 vi.mock("@/lib/buffer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/buffer")>()),
-  bufferAccount: async () => ({ organizationId: "o1", channels: ["instagram", "tiktok"].map((service) => ({ id: service, name: "portuguesewithtrevor", service, isDisconnected: false, isLocked: false })) }),
+  bufferAccount: async () => ({ organizationId: "o1", channels: mocks.connected.map((service) => ({ id: service, name: "portuguesewithtrevor", service, isDisconnected: false, isLocked: false })) }),
   uploadAsset: mocks.uploadAsset,
   createPost: mocks.createPost,
   readPosts: mocks.readPosts,
@@ -39,6 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
 import { POST } from "@/app/api/social/route";
 import { POST as run } from "@/app/api/social/run/route";
+import { Refused } from "@/lib/buffer";
 import { readResults, sendDue } from "@/lib/social-jobs";
 
 const post = {
@@ -60,6 +62,7 @@ afterEach(() => {
   vi.clearAllMocks();
   mocks.updates.length = 0;
   mocks.settings.length = 0;
+  mocks.connected = ["instagram", "tiktok"];
 });
 
 describe("sendDue", () => {
@@ -72,6 +75,43 @@ describe("sendDue", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("count_social_calls", { p_calls: 7, p_networks: { instagram: 1, tiktok: 1 } });
     // What the admin board's tracker shows: the accounts, and Buffer's own count.
     expect(mocks.settings[0].fields.buffer).toMatchObject({ accounts: { instagram: "portuguesewithtrevor", tiktok: "portuguesewithtrevor" }, channels: 2, quota: 2000, left: 1985 });
+  });
+
+  it("ends on the clip on Instagram and on its picture everywhere else, each handed over once", async () => {
+    mocks.connected = ["instagram", "facebook", "tiktok"];
+    claims({ ...post, networks: mocks.connected, content: { ...post.content, ending: "five-minutes" } });
+    expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
+    const pictures = [{ image: { id: "asset:1.jpg" } }, { image: { id: "asset:2.jpg" } }];
+    const assets = mocks.createPost.mock.calls.map(([, sent]) => (sent as unknown as { assets: unknown }).assets);
+    const still = { image: { id: "asset:five-minutes.jpg" } };
+    expect(assets).toEqual([[...pictures, { video: { id: "asset:five-minutes.mp4" } }], [...pictures, still], [...pictures, still]]);
+    expect(mocks.uploadAsset.mock.calls.map(([, , url]) => url)).toEqual(["https://files/p1/1.jpg", "https://files/p1/2.jpg", "https://schedule.englishandportuguesewithtrevor.com/endings/five-minutes.mp4", "https://schedule.englishandportuguesewithtrevor.com/endings/five-minutes.jpg"]);
+  });
+
+  it("goes out with the clip's picture, or its own pictures alone, when Buffer can't take the ending", async () => {
+    const withEnding = { ...post, networks: ["instagram"], content: { ...post.content, ending: "five-minutes" } };
+    const lasts = () => mocks.createPost.mock.calls.map(([, sent]) => (sent as unknown as { assets: unknown[] }).assets.slice(2));
+    const still = { image: { id: "asset:five-minutes.jpg" } };
+    // The clip never got ready.
+    claims(withEnding);
+    mocks.uploadAsset.mockImplementation(async (_key, _org, url) => {
+      if (url.endsWith(".mp4")) throw new Error("Buffer is still working on the file.");
+      return `asset:${url.split("/").pop()}`;
+    });
+    expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
+    expect(lasts()).toEqual([[still]]);
+    // Buffer says no to every ending.
+    mocks.createPost.mockClear();
+    claims(withEnding);
+    mocks.createPost.mockRejectedValueOnce(new Refused("Buffer: no"));
+    expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
+    expect(lasts()).toEqual([[still], []]);
+    // No answer: the post may be there already, so it isn't sent twice.
+    mocks.createPost.mockClear();
+    claims(withEnding);
+    mocks.createPost.mockRejectedValueOnce(new Error("The operation timed out"));
+    expect(await sendDue("s")).toEqual({ sent: 0, failed: 1 });
+    expect(mocks.createPost).toHaveBeenCalledTimes(1);
   });
 
   it("goes on when one network refuses, and never sends again where it already went", async () => {
@@ -112,6 +152,19 @@ describe("readResults", () => {
     );
     expect(await readResults()).toEqual({ read: 2 });
     expect(last()).toMatchObject({ status: "failed", results: { instagram: { state: "sent", link: "https://ig/1", metrics: { views: 90 } }, tiktok: { state: "error", error: "Too long" } } });
+  });
+
+  it("sends a post again with the clip's picture when Instagram refused the clip, once", async () => {
+    const sent = { ...post, status: "sent", content: { ...post.content, ending: "five-minutes" }, results: { instagram: { id: "a", state: "scheduled" } } };
+    mocks.readPosts.mockResolvedValue(new Map(["a", "post:instagram"].map((id) => [id, { id, status: "error", externalLink: null, error: { message: "No video" }, metrics: null }])));
+    mocks.rows.recent = [sent];
+    await readResults();
+    expect(mocks.createPost.mock.calls.map(([, made]) => (made as unknown as { assets: unknown[] }).assets.at(-1))).toEqual([{ image: { id: "asset:five-minutes.jpg" } }]);
+    expect(last()).toMatchObject({ status: "sent", results: { instagram: { id: "post:instagram", state: "scheduled", still: true } } });
+    mocks.rows.recent = [{ ...sent, ...last() }];
+    await readResults();
+    expect(mocks.createPost).toHaveBeenCalledTimes(1);
+    expect(last()).toMatchObject({ status: "failed", results: { instagram: { state: "error", error: "No video" } } });
   });
 });
 

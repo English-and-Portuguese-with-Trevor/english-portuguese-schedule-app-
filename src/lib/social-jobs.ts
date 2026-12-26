@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { askClaude, LIMITS, modelFor, turnCost } from "@/lib/ai";
-import { bufferAccount, type Channel, channelFor, createPost, lastAllowance, metadataFor, readPosts, takeCalls, uploadAsset } from "@/lib/buffer";
+import { type Asset, bufferAccount, type Channel, channelFor, createPost, lastAllowance, metadataFor, readPosts, Refused, takeCalls, uploadAsset } from "@/lib/buffer";
 import { createServerJobClient } from "@/lib/integration-status";
 import { siteFile } from "@/lib/site-files";
 import {
@@ -9,6 +9,7 @@ import {
   type Card,
   type Content,
   type Earlier,
+  endingFiles,
   EXPRESSION_DECKS,
   finish,
   type Lesson,
@@ -16,9 +17,9 @@ import {
   NETWORKS,
   openings,
   parsePosts,
+  pickEndings,
   pickTopics,
   type Plan,
-  type PostText,
   socialMessage,
   socialPrompt,
   textFor,
@@ -35,7 +36,7 @@ import type { Json } from "@/lib/supabase/database.types";
  * pg_cron through /api/social/run.
  */
 
-type Result = { id?: string; state: "scheduled" | "sent" | "error"; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string };
+type Result = { id?: string; state: "scheduled" | "sent" | "error"; link?: string | null; error?: string; metrics?: Record<string, number>; read_at?: string; /** Sent again with the ending's picture after Instagram refused the clip. */ still?: boolean };
 type Results = Partial<Record<Network, Result>>;
 type Db = ReturnType<typeof createServerJobClient>;
 
@@ -147,9 +148,12 @@ export async function draftPosts(adminId?: string): Promise<{ made: number; drop
   const batches = Array.from({ length: Math.ceil(ready.length / JUDGED) }, (_, n) => ready.slice(n * JUDGED, (n + 1) * JUDGED));
   const reviews = (await Promise.all(batches.map((batch) => judge(db, client, batch, turn)))).flat();
   const now = Date.now();
+  // Only the posts he'll see take a turn with the endings.
+  const kept = ready.flatMap((_, i) => (weak(reviews[i]) ? [] : [i]));
+  const endings = pickEndings(kept.length, earlier);
   const drafts = ready.map((post, i) => ({
     ...post,
-    content: post.content as unknown as Json,
+    content: { ...post.content, ending: endings[kept.indexOf(i)] } as unknown as Json,
     networks: settings.networks,
     review: reviews[i] as unknown as Json,
     status: weak(reviews[i]) ? ("skipped" as const) : ("draft" as const),
@@ -210,6 +214,47 @@ async function writeBatch(db: Db, client: Anthropic, content: string, topics: To
   }
 }
 
+/** Hands files to Buffer, each address once however many networks use it. */
+function handing(key: string, organizationId: string) {
+  const handed = new Map<string, Promise<string>>();
+  return (url: string) => {
+    if (!handed.has(url)) handed.set(url, uploadAsset(key, organizationId, url, url.split("/").pop()!));
+    return handed.get(url)!;
+  };
+}
+
+type Going = { id: string; caption: string; tags: string[]; pictures: string[]; content: Content; at: Date; bio: boolean };
+
+/**
+ * One post to one network, its pictures and then its ending; answers Buffer's
+ * post id. Only Instagram swipes from pictures to a clip; the others end on the
+ * clip's picture (and so does Instagram without `clip`). An ending that Buffer
+ * can't take never holds a post back: the next one down goes in its place.
+ */
+async function deliver(key: string, network: Network, channel: Channel, post: Going, hand: (url: string) => Promise<string>, clip = true): Promise<string> {
+  const { content } = post;
+  const bucket = createServerJobClient().storage.from(BUCKET);
+  const pictures: Asset[] = (await Promise.all(post.pictures.map((path) => hand(bucket.getPublicUrl(path).data.publicUrl)))).map((id) => ({ image: { id } }));
+  const text = textFor(network, { id: post.id, caption: post.caption, tags: post.tags, lesson: content.lesson, page: Boolean(content.page), bio: post.bio });
+  const ending = content.ending && endingFiles(content.ending);
+  const endings: (() => Promise<Asset[]>)[] = [async () => []];
+  if (ending) endings.unshift(async () => [{ image: { id: await hand(ending.still) } }]);
+  if (ending && clip && network === "instagram") endings.unshift(async () => [{ video: { id: await hand(ending.clip) } }]);
+  for (;;) {
+    const make = endings.shift()!;
+    try {
+      const last = await make().catch((err) => {
+        throw new Refused(message(err));
+      });
+      return await createPost(key, { channelId: channel.id, text, assets: [...pictures, ...last], metadata: metadataFor(network, content.hook), at: post.at });
+    } catch (err) {
+      // Tried again only when Buffer read it and said no: after any other error the post may be there already.
+      if (!(err instanceof Refused) || !endings.length) throw err;
+      console.error(`[social] ${network} went without its ending:`, err);
+    }
+  }
+}
+
 /** Sends every approved post that's due. Each network stands alone: one that fails doesn't stop the others. */
 export async function sendDue(secret: string): Promise<{ sent: number; failed: number }> {
   const db = createServerJobClient();
@@ -226,31 +271,19 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     const results = { ...(post.results as unknown as Results) };
     const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
     const content = post.content as unknown as Content;
-    const words: PostText = { id: post.id, caption: post.caption, tags: post.tags, lesson: content.lesson, page: Boolean(content.page), bio: Boolean(settings?.bio_ready) };
+    // A claimed post always has its time (social_posts_dated).
+    const going: Going = { id: post.id, caption: post.caption, tags: post.tags, pictures: post.pictures, content, at: new Date(post.post_at!), bio: Boolean(settings?.bio_ready) };
     // A network he hasn't connected yet is left out while another one is there: Instagram alone is a start.
     const connected = (post.networks as Network[]).filter((network) => typeof account !== "string" && account.channels.some((channel) => channel.service === network));
     const networks = connected.length ? connected : (post.networks as Network[]);
-    // The same pictures for every network, handed over once.
-    let assets: Promise<string[]> | null = null;
+    const hand = typeof account === "string" ? null : handing(key!, account.organizationId);
     for (const network of networks) {
       if (results[network]?.id) continue;
       try {
-        if (typeof account === "string") throw new Error(account);
+        if (typeof account === "string" || !hand) throw new Error(String(account));
         const channel = channelFor(network, account.channels);
-        assets ??= Promise.all(
-          post.pictures.map((path) => uploadAsset(key!, account.organizationId, db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, path.split("/").pop()!)),
-        );
-        const images = (await assets).map((asset) => ({ image: { id: asset } }));
         own[network] = (own[network] ?? 0) + 1;
-        const id = await createPost(key!, {
-          channelId: channel.id,
-          text: textFor(network, words),
-          assets: images,
-          metadata: metadataFor(network, content.hook),
-          // A claimed post always has its time (social_posts_dated).
-          at: new Date(post.post_at!),
-        });
-        results[network] = { id, state: "scheduled" };
+        results[network] = { id: await deliver(key!, network, channel, going, hand), state: "scheduled" };
       } catch (err) {
         console.error(`[social] ${network} failed:`, err);
         results[network] = { state: "error", error: message(err) };
@@ -280,14 +313,14 @@ export async function readResults(): Promise<{ read: number }> {
     await db.from("social_posts").update({ pictures: [] }).eq("id", post.id);
   }
 
-  const { data: posts } = await db.from("social_posts").select("id, status, results").in("status", ["sent", "failed"]).gt("post_at", since.toISOString()).lt("post_at", now.toISOString());
+  const { data: posts } = await db.from("social_posts").select("id, status, results, caption, tags, pictures, content").in("status", ["sent", "failed"]).gt("post_at", since.toISOString()).lt("post_at", now.toISOString());
   if (!posts?.length) return { read: 0 };
   let there;
   let channels: Channel[] | undefined;
+  let organizationId = "";
   try {
     const account = await bufferAccount(key);
-    channels = account.channels;
-    const { organizationId } = account;
+    ({ channels, organizationId } = account);
     // A day of room on each side of the 30.
     there = await readPosts(key, organizationId, channels.map((channel) => channel.id), new Date(since.getTime() - DAY));
   } finally {
@@ -312,8 +345,22 @@ export async function readResults(): Promise<{ read: number }> {
           : {}),
         read_at: now.toISOString(),
       };
-      if (found?.status === "error") status = "failed";
       if (found) read += 1;
+      if (found?.status !== "error") continue;
+      const content = post.content as unknown as Content;
+      // Instagram said no to a post that ended on a clip: it goes out once more with the clip's picture.
+      if (network === "instagram" && content.ending && !result.still && result.state === "scheduled") {
+        try {
+          const { data: settings } = await db.from("social_settings").select("bio_ready").eq("id", true).single();
+          const going: Going = { id: post.id, caption: post.caption, tags: post.tags, pictures: post.pictures, content, at: now, bio: Boolean(settings?.bio_ready) };
+          results[network] = { id: await deliver(key, network, channelFor(network, channels), going, handing(key, organizationId), false), state: "scheduled", still: true };
+          console.error("[social] instagram refused the clip, sent again with its picture:", found.error?.message);
+          continue;
+        } catch (err) {
+          console.error("[social] instagram, second try failed:", err);
+        }
+      }
+      status = "failed";
     }
     await db.from("social_posts").update({ results: results as unknown as Json, status }).eq("id", post.id);
   }

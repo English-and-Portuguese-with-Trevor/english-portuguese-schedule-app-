@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { type Earlier, finish, FIRST_LESSONS, hasName, type Kind, type Lesson, openings, parsePosts, pickTopics, type Plan, socialMessage, socialPrompt, textFor, type Topic } from "@/lib/social";
+import { type Earlier, endingFiles, ENDINGS, finish, FIRST_LESSONS, hasName, type Kind, type Lesson, openings, parsePosts, pickEndings, pickTopics, type Plan, socialMessage, socialPrompt, textFor, type Topic } from "@/lib/social";
 
 const lesson = (id: string, title = id): Lesson => ({ id, title, deck: `pt-lesson-${id}` });
 const material = {
@@ -104,4 +106,14 @@ describe("textFor", () => {
     expect(textFor("tiktok", post)).toContain("Practice this one free: englishandportuguesewithtrevor.com/links\n");
     expect(textFor("instagram", { ...post, page: false })).toContain("More Portuguese at englishandportuguesewithtrevor.com");
   });
+});
+
+it("gives every post one ending, taking turns, with its files here for Buffer", () => {
+  const was = (...endings: (string | undefined)[]) => endings.map((ending) => ({ content: { ending } }));
+  expect(pickEndings(4, [])).toEqual(["just-one-more", "five-minutes", "just-one-more", "five-minutes"]);
+  expect(pickEndings(3, was(undefined, "just-one-more", "five-minutes"))).toEqual(["five-minutes", "just-one-more", "five-minutes"]);
+  for (const id of ENDINGS) {
+    const { clip, still } = endingFiles(id);
+    for (const url of [clip, still]) expect(existsSync(`public${new URL(url).pathname}`), url).toBe(true);
+  }
 });

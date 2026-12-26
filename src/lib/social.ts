@@ -54,7 +54,31 @@ export type Content = {
   hook: string;
   slides: Slide[];
   page: Page;
+  /** The little scene it ends on after its pictures, one of ENDINGS. The first posts had none. */
+  ending?: Ending;
 };
+/**
+ * The scenes a swipe post can end on (Trevor, 2026-12-26): his logo, then two
+ * friends and one small joke, about 17 seconds, captions and no voices. The same
+ * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
+ * names. A new cut gets a new id, so nothing keeps showing the old one.
+ */
+export const ENDINGS = ["just-one-more", "five-minutes"] as const;
+export type Ending = (typeof ENDINGS)[number];
+/** This app's own `public/endings/`, where Buffer fetches them: the clip, and a picture of it for the networks that don't mix the two. */
+export const endingFiles = (id: Ending) => ({ clip: `https://schedule.${SITE}/endings/${id}.mp4`, still: `https://schedule.${SITE}/endings/${id}.jpg` });
+
+/** The endings for `count` new posts, taking turns: always the one that has waited longest. `earlier` is newest first. */
+export function pickEndings(count: number, earlier: { content: { ending?: string } }[]): Ending[] {
+  const before = earlier.map((post) => post.content.ending);
+  const ago = (id: Ending) => (before.includes(id) ? before.indexOf(id) : Infinity);
+  return Array.from({ length: count }, () => {
+    const next = ENDINGS.reduce((a, b) => (ago(b) > ago(a) ? b : a));
+    before.unshift(next);
+    return next;
+  });
+}
+
 export type Topic = { kind: Kind; lesson: Content["lesson"]; card?: Card };
 export type Written = Pick<Content, "title" | "hook" | "slides" | "page"> & { caption: string; tags: string[] };
 
@@ -90,7 +114,7 @@ export function hasName(line: string, names: string[]) {
   return names.some((name) => words.has(name[0].toUpperCase() + name.slice(1).toLowerCase()));
 }
 
-export type Earlier = { kind: string; post_at: string | null; created_at: string; content: Partial<Pick<Content, "key" | "lesson" | "title" | "page">> };
+export type Earlier = { kind: string; post_at: string | null; created_at: string; content: Partial<Pick<Content, "key" | "lesson" | "title" | "page" | "ending">> };
 
 /**
  * What each opening is about. Half of them, rounded up, come from the first

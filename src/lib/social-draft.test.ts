@@ -55,10 +55,14 @@ it("writes a draft for each opening, the review last from the week's own posts, 
   const { made, dropped } = await draftPosts();
   // 15 in the plan and 4 more, less the one with a name in it; two batches for the judge.
   expect([made, dropped]).toEqual([16, 2]);
-  const drafts = mocks.inserted.find((i) => i.table === "social_posts")!.rows as { kind: string; status: string; review: { score: number }; content: { lesson: { id: string }; slides: unknown[]; page: unknown } }[];
+  const drafts = mocks.inserted.find((i) => i.table === "social_posts")!.rows as { kind: string; status: string; review: { score: number }; content: { lesson: { id: string }; slides: unknown[]; page: unknown; ending?: string } }[];
   expect(drafts).toHaveLength(18);
   expect(drafts.filter((d) => d.status === "skipped").map((d) => d.review.score)).toEqual([5, 5]);
   for (const draft of drafts) expect(draft).not.toHaveProperty("post_at");
+  // Two scenes so far, so two of the posts he'll see end on one.
+  const seenByHim = drafts.filter((d) => d.status === "draft").map((d) => d.content.ending);
+  expect(seenByHim).toEqual(seenByHim.map((_, i) => ["just-one-more", "five-minutes"][i % 2]));
+  expect(drafts.filter((d) => d.status === "skipped").every((d) => !d.content.ending)).toBe(true);
   expect(drafts.filter((d) => ["ar", "er"].includes(d.content.lesson.id)).length).toBeGreaterThanOrEqual(9);
   for (const draft of drafts) expect(draft.content.slides).toHaveLength(5);
   // The review, when the week before it has five posts, looks back at them; the students' names are never sent.
