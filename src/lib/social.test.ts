@@ -119,21 +119,34 @@ describe("the ending of a post", () => {
     }
   });
   it("takes turns, the ones with more weight slightly more often, and never the same one twice in a row", () => {
-    expect([...pickEndings(plain(ids.length), [])].sort()).toEqual([...ids].sort());
+    // Four in one color and five in the other, turn by turn: the first eight are all different.
+    expect(new Set(pickEndings(plain(8), [])).size).toBe(8);
     const picked = pickEndings(plain(2200), was("five-minutes", "just-one-more", undefined));
     picked.forEach((id, i) => expect(id).not.toBe(picked[i - 1]));
-    expect(picked[0]).not.toBe("five-minutes");
+    expect(picked[0]).not.toBe("five-minutes-web");
     for (const id of ids) {
       const share = picked.filter((p) => p === id).length / picked.length;
       expect(share, id).toBeGreaterThan(ENDINGS[id].weight === 3 ? 0.12 : 0.08);
       expect(share, id).toBeLessThan(ENDINGS[id].weight === 3 ? 0.15 : 0.11);
     }
   });
+  it("shows his address in one color, then in the other, and an older cut keeps its own file", () => {
+    const colors = (picked: ReturnType<typeof pickEndings>) => picked.map((id) => ENDINGS[id].address);
+    const picked = colors(pickEndings(plain(40), []));
+    picked.forEach((color, i) => expect(color).not.toBe(picked[i - 1]));
+    expect(colors(pickEndings(plain(1), was("the-usual-web", "five-minutes-web")))).toEqual(["brown"]);
+    expect(colors(pickEndings(plain(1), was(undefined, "five-minutes-web")))).toEqual(["green"]);
+    const total = (color: string) => ids.filter((id) => ENDINGS[id].address === color).reduce((sum, id) => sum + ENDINGS[id].weight, 0);
+    expect(total("green")).toBe(total("brown"));
+    for (const url of Object.values(endingFiles("five-minutes"))) expect(existsSync(`public${new URL(url).pathname}`), url).toBe(true);
+    expect(endingFiles("five-minutes").clip).not.toBe(endingFiles("five-minutes-web").clip);
+    expect(endingFiles("five-minutes").still).toBe(endingFiles("five-minutes-web").still);
+  });
   it("lets another go first when its friends are already on the post's pictures", () => {
     const with_ = (...friends: string[]) => [{ slides: [{ friends }, {}] }];
     expect(ENDINGS[pickEndings(with_("duda-laughing", "ben-aha", "teo-tired", "camila-evening-wink"), [])[0]].cast).not.toEqual(expect.arrayContaining(["duda"]));
-    expect(pickEndings(with_("duda-laughing", "livia-no", "ben-aha", "teo-tired", "camila-wink", "nanda-hello", "juliana-thinking"), [])).toEqual(["both"]);
+    expect(pickEndings(with_("duda-laughing", "livia-no", "ben-aha", "teo-tired", "camila-wink", "nanda-hello", "juliana-thinking"), [])).toEqual(["both-web"]);
     // Everyone's there: still one, and still not the last one again.
-    expect(pickEndings(with_("duda-a", "livia-a", "ben-a", "teo-a", "camila-a", "nanda-a", "juliana-a", "lucas-a"), was("just-one-more"))[0]).not.toBe("just-one-more");
+    expect(pickEndings(with_("duda-a", "livia-a", "ben-a", "teo-a", "camila-a", "nanda-a", "juliana-a", "lucas-a"), was("just-one-more"))[0]).not.toBe("just-one-more-web");
   });
 });

@@ -54,15 +54,18 @@ export type Content = {
   hook: string;
   slides: Slide[];
   page: Page;
-  /** The little scene it ends on after its pictures, one of ENDINGS. The first posts had none. */
-  ending?: Ending;
+  /** The little scene it ends on after its pictures, one of ENDINGS. The first posts had none; the 16 after them have an older cut (`five-minutes`, no `-web`). */
+  ending?: Ending | Scene;
 };
 /**
  * The scenes a swipe post can end on (Trevor, 2026-12-26): his logo, then the
  * friends and one small joke, about 18 seconds, captions and the friends' voices
  * (his rule, 2026-12-26: "Let's always use voices in these little outros"). The same
  * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
- * names. A new cut gets a new id, so nothing keeps showing the old one.
+ * names. A new cut gets a new id, so a post he approved keeps the one he saw.
+ * `-web` (Trevor, 2026-12-27) has his web address under the logo, in the two
+ * colors he picked, `address`; the posts from before it keep the cut without.
+ * The two colors take turns from post to post, so both sides weigh the same.
  * `weight` is how often each one comes up next to the others (Trevor,
  * 2026-12-26: "weigh them so the high performers will show up slightly more
  * often"): a first guess, for the jokes that work with the sound off, until the
@@ -70,41 +73,51 @@ export type Content = {
  * `cast` is who's in it.
  */
 export const ENDINGS = {
-  "just-one-more": { weight: 3, cast: ["duda", "livia"] },
-  "five-minutes": { weight: 2, cast: ["livia"] },
-  "your-line": { weight: 2, cast: ["camila"] },
-  "whats-the-catch": { weight: 3, cast: ["teo"] },
-  "the-usual": { weight: 3, cast: ["ben", "nanda"] },
-  "first-time-here": { weight: 2, cast: ["nanda"] },
-  "it-fits": { weight: 2, cast: ["juliana"] },
-  both: { weight: 2, cast: ["lucas"] },
-  "its-just-us": { weight: 3, cast: ["camila", "lucas"] },
-} satisfies Record<string, { weight: number; cast: string[] }>;
+  "just-one-more-web": { weight: 3, address: "green", cast: ["duda", "livia"] },
+  "five-minutes-web": { weight: 2, address: "brown", cast: ["livia"] },
+  "your-line-web": { weight: 2, address: "brown", cast: ["camila"] },
+  "whats-the-catch-web": { weight: 3, address: "brown", cast: ["teo"] },
+  "the-usual-web": { weight: 3, address: "green", cast: ["ben", "nanda"] },
+  "first-time-here-web": { weight: 2, address: "brown", cast: ["nanda"] },
+  "it-fits-web": { weight: 2, address: "brown", cast: ["juliana"] },
+  "both-web": { weight: 2, address: "green", cast: ["lucas"] },
+  "its-just-us-web": { weight: 3, address: "green", cast: ["camila", "lucas"] },
+} satisfies Record<string, { weight: number; address: "green" | "brown"; cast: string[] }>;
 export type Ending = keyof typeof ENDINGS;
+type SceneOf<Id> = Id extends `${infer Scene}-web` ? Scene : never;
+export type Scene = SceneOf<Ending>;
+/** The same scene in every cut of it. */
+const sceneOf = (id: string) => id.replace(/-web$/, "");
 /**
  * This app's own `public/endings/`, where Buffer fetches them: the clip, and a
  * picture of it for the networks that don't mix the two. At its vercel.app
  * address: on schedule.* Cloudflare answers Buffer 403 for a video (tried 2026-12-26).
  */
 const FILES = "https://english-portuguese-schedule-app.vercel.app/endings/";
-export const endingFiles = (id: Ending) => ({ clip: `${FILES}${id}-voices.mp4`, still: `${FILES}${id}.jpg` });
+export const endingFiles = (id: Ending | Scene) => ({ clip: `${FILES}${id}-voices.mp4`, still: `${FILES}${sceneOf(id)}.jpg` });
 
 /**
  * An ending for each new post, taking turns by weight: the one whose wait since
  * it last came up, times its weight, is longest, so never the same one twice in
- * a row. One whose friends are already on the post's pictures lets another go
- * first. `earlier` is newest first.
+ * a row, nor the same color of his address. One whose friends are already on the
+ * post's pictures lets another go first. `earlier` is newest first.
  */
 export function pickEndings(posts: { slides?: { friends?: string[] }[] }[], earlier: { content: { ending?: string } }[]): Ending[] {
   const ids = Object.keys(ENDINGS) as Ending[];
-  const before = earlier.flatMap((post) => post.content.ending ?? []);
+  const before = earlier.flatMap((post) => post.content.ending ?? []).map(sceneOf);
+  // An older cut, without his address, has no color.
+  let color = ENDINGS[earlier.find((post) => post.content.ending)?.content.ending as Ending]?.address;
   return posts.map(({ slides = [] }) => {
     const there = new Set(slides.flatMap((slide) => slide.friends ?? []).map((name) => name.split("-")[0]));
-    const free = ids.filter((id) => id !== before[0]);
+    const free = ids.filter((id) => sceneOf(id) !== before[0] && ENDINGS[id].address !== color);
     const fresh = free.filter((id) => !ENDINGS[id].cast.some((who) => there.has(who)));
-    const turn = (id: Ending) => (before.includes(id) ? before.indexOf(id) * ENDINGS[id].weight : 1e6 * ENDINGS[id].weight);
+    const turn = (id: Ending) => {
+      const since = before.indexOf(sceneOf(id));
+      return (since < 0 ? 1e6 : since) * ENDINGS[id].weight;
+    };
     const next = (fresh.length ? fresh : free).reduce((a, b) => (turn(b) > turn(a) ? b : a));
-    before.unshift(next);
+    before.unshift(sceneOf(next));
+    color = ENDINGS[next].address;
     return next;
   });
 }
