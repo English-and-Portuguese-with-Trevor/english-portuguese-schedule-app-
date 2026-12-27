@@ -54,7 +54,7 @@ export type Content = {
   hook: string;
   slides: Slide[];
   page: Page;
-  /** The little scene it ends on after its pictures, one of ENDINGS. The first posts had none; the 16 after them have an older cut (`five-minutes`, no `-web`). */
+  /** The little scene it ends on after its pictures, one of ENDINGS. The first posts had none; the first 16 with one were saved with an older name (`five-minutes`, no `-web`). */
   ending?: Ending | Scene;
 };
 /**
@@ -62,9 +62,9 @@ export type Content = {
  * friends and one small joke, about 18 seconds, captions and the friends' voices
  * (his rule, 2026-12-26: "Let's always use voices in these little outros"). The same
  * ids as ENDINGS in the landing repo's src/posts/endings.js, which has their
- * names. A new cut gets a new id, so a post he approved keeps the one he saw.
- * `-web` (Trevor, 2026-12-27) has his web address under the logo, in the two
- * colors he picked, `address`; the posts from before it keep the cut without.
+ * names. `-web` has his web address under the logo, in the two colors he picked,
+ * `address`. Everything goes out with it (Trevor, 2026-12-27: "include that to
+ * be everything that's going out"): `endingFiles` has no way to a cut without.
  * The two colors take turns from post to post, so both sides weigh the same.
  * `weight` is how often each one comes up next to the others (Trevor,
  * 2026-12-26: "weigh them so the high performers will show up slightly more
@@ -86,15 +86,16 @@ export const ENDINGS = {
 export type Ending = keyof typeof ENDINGS;
 type SceneOf<Id> = Id extends `${infer Scene}-web` ? Scene : never;
 export type Scene = SceneOf<Ending>;
-/** The same scene in every cut of it. */
+/** The same scene under its old name and its new one. */
 const sceneOf = (id: string) => id.replace(/-web$/, "");
 /**
  * This app's own `public/endings/`, where Buffer fetches them: the clip, and a
- * picture of it for the networks that don't mix the two. At its vercel.app
+ * picture of it for the networks that don't mix the two, both with his web
+ * address, also for a post saved with the old name. At its vercel.app
  * address: on schedule.* Cloudflare answers Buffer 403 for a video (tried 2026-12-26).
  */
 const FILES = "https://english-portuguese-schedule-app.vercel.app/endings/";
-export const endingFiles = (id: Ending | Scene) => ({ clip: `${FILES}${id}-voices.mp4`, still: `${FILES}${sceneOf(id)}.jpg` });
+export const endingFiles = (id: Ending | Scene) => ({ clip: `${FILES}${sceneOf(id)}-web-voices.mp4`, still: `${FILES}${sceneOf(id)}-web.jpg` });
 
 /**
  * An ending for each new post, taking turns by weight: the one whose wait since

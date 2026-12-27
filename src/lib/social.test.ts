@@ -139,8 +139,9 @@ describe("the ending of a post", () => {
     const total = (color: string) => ids.filter((id) => ENDINGS[id].address === color).reduce((sum, id) => sum + ENDINGS[id].weight, 0);
     expect(total("green")).toBe(total("brown"));
     for (const url of Object.values(endingFiles("five-minutes"))) expect(existsSync(`public${new URL(url).pathname}`), url).toBe(true);
-    expect(endingFiles("five-minutes").clip).not.toBe(endingFiles("five-minutes-web").clip);
-    expect(endingFiles("five-minutes").still).toBe(endingFiles("five-minutes-web").still);
+    // A post saved with the old name goes out with his web address too: no file without it can be sent.
+    expect(endingFiles("five-minutes")).toEqual(endingFiles("five-minutes-web"));
+    for (const id of Object.keys(ENDINGS) as (keyof typeof ENDINGS)[]) for (const url of Object.values(endingFiles(id))) expect(url).toContain("-web");
   });
   it("lets another go first when its friends are already on the post's pictures", () => {
     const with_ = (...friends: string[]) => [{ slides: [{ friends }, {}] }];

@@ -102,17 +102,17 @@ describe("sendDue", () => {
     expect(await sendDue("s")).toEqual({ sent: 1, failed: 0 });
     const pictures = [{ image: { id: "asset:1.jpg" } }, { image: { id: "asset:2.jpg" } }];
     const assets = mocks.createPost.mock.calls.map(([, sent]) => (sent as unknown as { assets: unknown }).assets);
-    const still = { image: { id: "asset:five-minutes.jpg" } };
-    expect(assets).toEqual([[...pictures, { video: { id: "asset:five-minutes-voices.mp4" } }], [...pictures, still], [...pictures, still]]);
+    const still = { image: { id: "asset:five-minutes-web.jpg" } };
+    expect(assets).toEqual([[...pictures, { video: { id: "asset:five-minutes-web-voices.mp4" } }], [...pictures, still], [...pictures, still]]);
     // Only the clip has voices, so only the post with it says so.
     expect(mocks.createPost.mock.calls.map(([, post]) => JSON.stringify(post).includes('"isAiGenerated":true'))).toEqual([true, false, false]);
-    expect(mocks.uploadAsset.mock.calls.map(([, , url]) => url)).toEqual(["https://files/p1/1.jpg", "https://files/p1/2.jpg", "https://english-portuguese-schedule-app.vercel.app/endings/five-minutes-voices.mp4", "https://english-portuguese-schedule-app.vercel.app/endings/five-minutes.jpg"]);
+    expect(mocks.uploadAsset.mock.calls.map(([, , url]) => url)).toEqual(["https://files/p1/1.jpg", "https://files/p1/2.jpg", "https://english-portuguese-schedule-app.vercel.app/endings/five-minutes-web-voices.mp4", "https://english-portuguese-schedule-app.vercel.app/endings/five-minutes-web.jpg"]);
   });
 
   it("goes out with the clip's picture, or its own pictures alone, when Buffer can't take the ending", async () => {
     const withEnding = { ...post, networks: ["instagram"], content: { ...post.content, ending: "five-minutes" } };
     const lasts = () => mocks.createPost.mock.calls.map(([, sent]) => (sent as unknown as { assets: unknown[] }).assets.slice(2));
-    const still = { image: { id: "asset:five-minutes.jpg" } };
+    const still = { image: { id: "asset:five-minutes-web.jpg" } };
     // The clip never got ready.
     claims(withEnding);
     mocks.uploadAsset.mockImplementation(async (_key, _org, url) => {
@@ -180,7 +180,7 @@ describe("readResults", () => {
     mocks.readPosts.mockResolvedValue(new Map(["a", "post:instagram"].map((id) => [id, { id, status: "error", externalLink: null, error: { message: "No video" }, metrics: null }])));
     mocks.rows.recent = [sent];
     await readResults();
-    expect(mocks.createPost.mock.calls.map(([, made]) => (made as unknown as { assets: unknown[] }).assets.at(-1))).toEqual([{ image: { id: "asset:five-minutes.jpg" } }]);
+    expect(mocks.createPost.mock.calls.map(([, made]) => (made as unknown as { assets: unknown[] }).assets.at(-1))).toEqual([{ image: { id: "asset:five-minutes-web.jpg" } }]);
     expect(last()).toMatchObject({ status: "sent", results: { instagram: { id: "post:instagram", state: "scheduled", still: true } } });
     mocks.rows.recent = [{ ...sent, ...last() }];
     await readResults();
