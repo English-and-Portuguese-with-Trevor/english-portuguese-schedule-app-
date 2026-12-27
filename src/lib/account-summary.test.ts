@@ -18,7 +18,7 @@ describe("accessSummary", () => {
     expect(accessSummary("student", "granted", null)).toMatch(
       /Student access from Trevor/,
     );
-    expect(accessSummary("student", "none", null)).toMatch(/Free lessons/);
+    expect(accessSummary("student", "none", null)).toMatch(/Free account/);
   });
 
   it("gives subscribers their renewal or end date", () => {

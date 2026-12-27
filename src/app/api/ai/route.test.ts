@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   userId: "u1" as string | null,
   profile: { ai_blocked: false, learning_language: "Portuguese", role: "student", lesson_access: "none", site_language: "en" } as Record<string, unknown> | null,
   lessonText: "## Ser vs. Estar\n\nSer is for what something is." as string | null,
+  lessonAccount: false,
   settings: { enabled: true, monthly_cap: 45, tools_cap: 30, daily_turns: 30 },
   limits: { month_cost: 0, pool_cost: 0, day_turns: 0, minute_turns: 0, conversation_turns: 0, off_topic_turns: 0 },
   earlier: [] as { student: string; reply: string }[],
@@ -48,7 +49,7 @@ vi.mock("@/lib/integration-status", () => ({
         };
       }
       if (table === "site_files") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: mocks.free === null ? null : { body: mocks.free } }) }) }) };
-      if (table === "lesson_content") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: mocks.lessonText === null ? null : { text: mocks.lessonText } }) }) }) };
+      if (table === "lesson_content") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: mocks.lessonText === null ? null : { text: mocks.lessonText, account: mocks.lessonAccount } }) }) }) };
       const data = table === "profiles" ? mocks.profile : mocks.settings;
       return { select: () => ({ eq: () => ({ single: async () => ({ data }) }) }) };
     },
@@ -83,6 +84,7 @@ afterEach(() => {
   mocks.userId = "u1";
   mocks.profile = { ai_blocked: false, learning_language: "Portuguese", role: "student", lesson_access: "none", site_language: "en" };
   mocks.lessonText = "## Ser vs. Estar\n\nSer is for what something is.";
+  mocks.lessonAccount = false;
   mocks.settings = { enabled: true, monthly_cap: 45, tools_cap: 30, daily_turns: 30 };
   mocks.limits = { month_cost: 0, pool_cost: 0, day_turns: 0, minute_turns: 0, conversation_turns: 0, off_topic_turns: 0 };
   mocks.earlier = [];
@@ -253,6 +255,13 @@ describe("POST /api/ai", () => {
       mocks.lessonText = null;
       expect((await helper("Hi", "no-such-lesson")).status).toBe(400);
       expect((await helper("", "ar")).status).toBe(400);
+    });
+
+    it("answers a free account about the lessons it opens", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "k");
+      stubFree();
+      mocks.lessonAccount = true;
+      expect((await helper("Why estar?", "ser-estar")).status).toBe(200);
     });
 
     it("turns a safety refusal into a line in the site language", async () => {

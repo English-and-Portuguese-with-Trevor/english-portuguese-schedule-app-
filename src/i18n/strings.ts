@@ -169,8 +169,8 @@ export const STRINGS = {
       "Suscriptor: todas las lecciones están abiertas, en los dos idiomas. Se renueva el {date}.",
     "Subscriber: every lesson is open, in both languages.":
       "Suscriptor: todas las lecciones están abiertas, en los dos idiomas.",
-    "Free lessons: the first lessons are open. Support my teaching on the lessons site to open them all, or ask Trevor for student access.":
-      "Lecciones gratis: las primeras lecciones están abiertas. Apoya mi trabajo en el sitio de lecciones para abrirlas todas o pídele a Trevor acceso de alumno.",
+    "Free account: the first lessons in each language and the five after them are open, with the last four articles, five daily puzzles, every flashcard deck and hard mode on Memory pairs. Support my teaching on the lessons site to open everything, or ask Trevor for student access.":
+      "Cuenta gratis: las primeras lecciones de cada idioma y las cinco siguientes están abiertas, con los últimos cuatro artículos, cinco juegos diarios, todos los mazos de flashcards y el modo difícil de Memoria. Apoya mi trabajo en el sitio de lecciones para abrirlo todo o pide a Trevor acceso de alumno.",
     "That time overlaps an existing class. Please pick another time.":
       "Ese horario se superpone con otra clase. Elige otro.",
     "Something went wrong. Please try again.": "Algo salió mal. Inténtalo de nuevo.",
@@ -483,8 +483,8 @@ export const STRINGS = {
       "Assinante: todas as aulas estão liberadas, nos dois idiomas. Renova em {date}.",
     "Subscriber: every lesson is open, in both languages.":
       "Assinante: todas as aulas estão liberadas, nos dois idiomas.",
-    "Free lessons: the first lessons are open. Support my teaching on the lessons site to open them all, or ask Trevor for student access.":
-      "Aulas grátis: as primeiras aulas estão liberadas. Apoie meu trabalho no site de aulas para liberar todas ou peça ao Trevor acesso de aluno.",
+    "Free account: the first lessons in each language and the five after them are open, with the last four articles, five daily puzzles, every flashcard deck and hard mode on Memory pairs. Support my teaching on the lessons site to open everything, or ask Trevor for student access.":
+      "Conta grátis: as primeiras aulas de cada idioma e as cinco seguintes estão liberadas, com os últimos quatro artigos, cinco desafios diários, todos os baralhos de flashcards e o modo difícil do Jogo da memória. Apoie meu trabalho no site de aulas para liberar tudo ou peça ao Trevor acesso de aluno.",
     "That time overlaps an existing class. Please pick another time.":
       "Esse horário coincide com outra aula. Escolha outro.",
     "Something went wrong. Please try again.": "Algo deu errado. Tente de novo.",
@@ -799,8 +799,8 @@ export const STRINGS = {
       "Abonné : toutes les leçons sont ouvertes, dans les deux langues. Se renouvelle le {date}.",
     "Subscriber: every lesson is open, in both languages.":
       "Abonné : toutes les leçons sont ouvertes, dans les deux langues.",
-    "Free lessons: the first lessons are open. Support my teaching on the lessons site to open them all, or ask Trevor for student access.":
-      "Leçons gratuites : les premières leçons sont ouvertes. Soutenez mon travail sur le site des leçons pour toutes les ouvrir, ou demandez à Trevor un accès élève.",
+    "Free account: the first lessons in each language and the five after them are open, with the last four articles, five daily puzzles, every flashcard deck and hard mode on Memory pairs. Support my teaching on the lessons site to open everything, or ask Trevor for student access.":
+      "Compte gratuit : les premières leçons de chaque langue et les cinq suivantes sont ouvertes, avec les quatre derniers articles, cinq jeux quotidiens, tous les paquets de flashcards et le mode difficile de Memory. Soutenez mon travail sur le site des leçons pour tout ouvrir, ou demandez à Trevor un accès élève.",
     "That time overlaps an existing class. Please pick another time.":
       "Cet horaire chevauche un autre cours. Choisissez-en un autre.",
     "Something went wrong. Please try again.": "Une erreur s'est produite. Réessayez.",

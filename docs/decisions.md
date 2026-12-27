@@ -41,6 +41,7 @@ The history behind the rules in `CLAUDE.md`: what Trevor decided, when, and why 
 
 ## Admin emails
 - 2026-10-02: the welcome email (`emails.welcome`), sent once to every new account: what's free, Get the app via `/?install=1`, Book a class. Accounts made before it existed were marked welcomed and never get it.
+- 2026-12-27: its "Free for you" list is what a free account opens (the first lessons and the five after them, the last four articles, five daily puzzles, hard mode on Memory pairs, every deck).
 - 2026-10-05: no placement test line in the welcome email.
 
 ## Weekly summary

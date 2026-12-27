@@ -308,8 +308,9 @@ export async function POST(request: Request) {
     let lesson: { title: string | null; text: string };
     if (free) lesson = { title: free.title, text: free.text };
     else {
-      if (!hasLessonAccess(profile)) return refuse("access", 403);
-      const { data: row } = await db.from("lesson_content").select("text").eq("id", body.lesson).maybeSingle();
+      // The lessons a free account opens carry `account` (the lessons site marks them).
+      const { data: row } = await db.from("lesson_content").select("text, account").eq("id", body.lesson).maybeSingle();
+      if (!row?.account && !hasLessonAccess(profile)) return refuse("access", 403);
       if (!row?.text) return refuse("bad", 400);
       lesson = { title: null, text: row.text };
     }

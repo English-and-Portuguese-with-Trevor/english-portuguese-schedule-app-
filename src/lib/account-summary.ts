@@ -50,7 +50,7 @@ export function accessSummary(
       : t("Subscriber: every lesson is open, in both languages.");
   }
   return t(
-    "Free lessons: the first lessons are open. Support my teaching on the lessons site to open them all, or ask Trevor for student access.",
+    "Free account: the first lessons in each language and the five after them are open, with the last four articles, five daily puzzles, every flashcard deck and hard mode on Memory pairs. Support my teaching on the lessons site to open everything, or ask Trevor for student access.",
   );
 }
 

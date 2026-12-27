@@ -638,9 +638,9 @@ export type Database = {
         Relationships: []
       }
       lesson_content: {
-        Row: { id: string; blocks: Json; drill: Json | null; text: string | null; updated_at: string }
-        Insert: { id: string; blocks: Json; drill?: Json | null; text?: string | null; updated_at?: string }
-        Update: { id?: string; blocks?: Json; drill?: Json | null; text?: string | null; updated_at?: string }
+        Row: { account: boolean; audio: string[]; id: string; blocks: Json; drill: Json | null; text: string | null; updated_at: string }
+        Insert: { account?: boolean; audio?: string[]; id: string; blocks: Json; drill?: Json | null; text?: string | null; updated_at?: string }
+        Update: { account?: boolean; audio?: string[]; id?: string; blocks?: Json; drill?: Json | null; text?: string | null; updated_at?: string }
         Relationships: []
       }
       integration_status: {

@@ -695,9 +695,10 @@ export const emails = {
           {
             title: "Free for you",
             rows: [
-              ["Lessons", "The first lessons in Portuguese and in English", `${site}/lessons/`],
-              ["Daily puzzles", "Three free games every day", `${site}/dailies/`],
-              ["Activities", "The first activities of every skill, and the games", `${site}/activities/`],
+              ["Lessons", "The first lessons in Portuguese and in English, and the five after them", `${site}/lessons/`],
+              ["Articles", "The last four, with a new one every Monday", `${site}/lessons/#/articles`],
+              ["Daily puzzles", "Five free games every day", `${site}/dailies/`],
+              ["Activities", "The first activities of every skill, the games, and hard mode on Memory pairs", `${site}/activities/`],
               ["Flashcards", "Study the decks and make your own", `${site}/flashcards/`],
             ],
           },
