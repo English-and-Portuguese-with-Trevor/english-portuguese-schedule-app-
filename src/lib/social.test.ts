@@ -99,12 +99,17 @@ describe("openings", () => {
 describe("textFor", () => {
   const post = { id: "1a2b3c4d-0000", caption: "Say this.", tags: ["portuguese"], lesson: { id: "pix", title: "O Pix" }, page: true };
   it("sends each network's readers to the free page the way they can get there", () => {
-    expect(textFor("facebook", post)).toBe("Say this.\n\nPractice this one free: https://englishandportuguesewithtrevor.com/links/#/p/1a2b3c4d\n\n#portuguese");
+    expect(textFor("facebook", post)).toBe("Say this.\n\nPractice this one free: https://englishandportuguesewithtrevor.com/links/#/p/1a2b3c4d\n\nPictures made with AI.\n\n#portuguese");
     expect(textFor("instagram", { ...post, bio: true })).toBe("Say this.\n\nPractice this one free: tap the link in my bio, then Free Portuguese Practice.\n\n#portuguese");
     // His bio doesn't lead there yet: the address itself, never a line that isn't true.
     expect(textFor("instagram", post)).toContain("Practice this one free: englishandportuguesewithtrevor.com/links\n");
     expect(textFor("tiktok", post)).toContain("Practice this one free: englishandportuguesewithtrevor.com/links\n");
     expect(textFor("instagram", { ...post, page: false })).toContain("More Portuguese at englishandportuguesewithtrevor.com");
+  });
+  it("says the pictures are made with AI where Buffer has no label, unless the post is directly from him", () => {
+    expect(textFor("tiktok", post)).toContain("\n\nPictures made with AI.\n\n#");
+    expect(textFor("instagram", post)).not.toContain("made with AI");
+    expect(textFor("facebook", { ...post, ai: false })).not.toContain("made with AI");
   });
 });
 

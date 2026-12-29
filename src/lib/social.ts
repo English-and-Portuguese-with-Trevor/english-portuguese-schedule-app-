@@ -436,7 +436,14 @@ export function openings(now: Date, plan: Plan, taken: Date[], count: number): {
   return out.slice(0, count);
 }
 
-export type PostText = { id: string; caption: string; tags: string[]; lesson: { id: string; title: string }; page: boolean; bio?: boolean };
+export type PostText = { id: string; caption: string; tags: string[]; lesson: { id: string; title: string }; page: boolean; bio?: boolean; /** False only for a post directly from Trevor (`social_posts.ai_label`). */ ai?: boolean };
+
+/**
+ * Said in the caption where Buffer can't set the AI label: on Facebook, and on
+ * TikTok's photo posts (Trevor, 2026-12-29: "add the caption pictures made with
+ * AI. Because, like, it has to be there"). Instagram has the label itself.
+ */
+export const AI_LINE = "Pictures made with AI.";
 
 /** Where a post's own free page is, for the link on Facebook. */
 export const pageAddress = (id: string) => `https://${SITE}/links/#/p/${id.slice(0, 8)}`;
@@ -454,5 +461,6 @@ export function textFor(network: Network, post: PostText): string {
   // The drafts written before the posts had pages of their own (December 25) point to the site.
   const line = post.page ? `Practice this one free: ${more}` : `More Portuguese at ${network === "facebook" ? `https://${SITE}` : SITE}`;
   const tags = post.tags.map((tag) => `#${tag}`).join(" ");
-  return [post.caption, line, tags].filter(Boolean).join("\n\n").slice(0, 2200);
+  const made = post.ai !== false && network !== "instagram" && AI_LINE;
+  return [post.caption, line, made, tags].filter(Boolean).join("\n\n").slice(0, 2200);
 }

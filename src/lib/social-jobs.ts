@@ -241,7 +241,7 @@ async function deliver(key: string, network: Network, channel: Channel, post: Go
   const { content } = post;
   const bucket = createServerJobClient().storage.from(BUCKET);
   const pictures: Asset[] = (await Promise.all(post.pictures.map((path) => hand(path.startsWith("https://") ? path : bucket.getPublicUrl(path).data.publicUrl)))).map((id) => ({ image: { id } }));
-  const text = textFor(network, { id: post.id, caption: post.caption, tags: post.tags, lesson: content.lesson, page: Boolean(content.page), bio: post.bio });
+  const text = textFor(network, { id: post.id, caption: post.caption, tags: post.tags, lesson: content.lesson, page: Boolean(content.page), bio: post.bio, ai: post.ai });
   const ending = content.ending && endingFiles(content.ending);
   const endings: (() => Promise<Asset[]>)[] = [async () => []];
   if (ending) endings.unshift(async () => [{ image: { id: await hand(ending.still) } }]);
