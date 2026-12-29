@@ -269,6 +269,7 @@ export type Database = {
       }
       social_posts: {
         Row: {
+          ai_label: boolean
           approved_at: string | null
           caption: string
           claimed_at: string | null
@@ -288,6 +289,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          ai_label?: boolean
           approved_at?: string | null
           caption: string
           claimed_at?: string | null
@@ -307,6 +309,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ai_label?: boolean
           approved_at?: string | null
           caption?: string
           claimed_at?: string | null

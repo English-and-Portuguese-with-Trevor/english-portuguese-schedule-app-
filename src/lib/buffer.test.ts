@@ -89,4 +89,13 @@ describe("the Buffer calls", () => {
   it("gives TikTok's photo posts their title", () => {
     expect(metadataFor("tiktok", "x".repeat(100)).tiktok!.title).toHaveLength(90);
   });
+
+  it("labels every post as made with AI where Buffer can, unless it's directly from him", () => {
+    expect(metadataFor("instagram", "T").instagram).toHaveProperty("isAiGenerated", true);
+    expect(metadataFor("instagram", "T", { ai: false }).instagram).not.toHaveProperty("isAiGenerated");
+    expect(metadataFor("tiktok", "T", { video: true }).tiktok).toHaveProperty("isAiGenerated", true);
+    // Buffer refuses a photo post there that asks for the label.
+    expect(metadataFor("tiktok", "T").tiktok).not.toHaveProperty("isAiGenerated");
+    expect(metadataFor("facebook", "T")).toEqual({ facebook: { type: "post" } });
+  });
 });

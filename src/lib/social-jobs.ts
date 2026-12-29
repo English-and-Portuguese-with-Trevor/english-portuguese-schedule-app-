@@ -224,14 +224,16 @@ function handing(key: string, organizationId: string) {
   };
 }
 
-type Going = { id: string; caption: string; tags: string[]; pictures: string[]; content: Content; at: Date; bio: boolean };
+type Going = { id: string; caption: string; tags: string[]; pictures: string[]; content: Content; at: Date; bio: boolean; /** Off only for a post directly from him. */ ai: boolean };
 
 /**
  * One post to one network, its pictures and then its ending; answers Buffer's
  * post id. Only Instagram swipes from pictures to a clip; the others end on the
  * clip's picture (and so does Instagram without `clip`). An ending that Buffer
  * can't take never holds a post back: the next one down goes in its place.
- * The clip has voices, so with it the post carries Instagram's AI label.
+ * Every post carries the AI label where Buffer has one, unless it's directly
+ * from Trevor (`ai`). The clip's voices are made and sound real, which Instagram
+ * wants said, so a post without the label ends on its picture.
  * A picture is a file in the bucket, or a whole address when one was drawn
  * again by hand after his OK (`public/pictures/` here).
  */
@@ -243,14 +245,14 @@ async function deliver(key: string, network: Network, channel: Channel, post: Go
   const ending = content.ending && endingFiles(content.ending);
   const endings: (() => Promise<Asset[]>)[] = [async () => []];
   if (ending) endings.unshift(async () => [{ image: { id: await hand(ending.still) } }]);
-  if (ending && clip && network === "instagram") endings.unshift(async () => [{ video: { id: await hand(ending.clip) } }]);
+  if (ending && clip && post.ai && network === "instagram") endings.unshift(async () => [{ video: { id: await hand(ending.clip) } }]);
   for (;;) {
     const make = endings.shift()!;
     try {
       const last = await make().catch((err) => {
         throw new Refused(message(err));
       });
-      return await createPost(key, { channelId: channel.id, text, assets: [...pictures, ...last], metadata: metadataFor(network, content.hook, last.some((asset) => "video" in asset)), at: post.at });
+      return await createPost(key, { channelId: channel.id, text, assets: [...pictures, ...last], metadata: metadataFor(network, content.hook, { ai: post.ai, video: last.some((asset) => "video" in asset) }), at: post.at });
     } catch (err) {
       // Tried again only when Buffer read it and said no: after any other error the post may be there already.
       if (!(err instanceof Refused) || !endings.length) throw err;
@@ -284,7 +286,7 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
     const content = post.content as unknown as Content;
     // A claimed post always has its time (social_posts_dated).
-    const going: Going = { id: post.id, caption: post.caption, tags: post.tags, pictures: post.pictures, content, at: new Date(post.post_at!), bio: Boolean(settings?.bio_ready) };
+    const going: Going = { id: post.id, caption: post.caption, tags: post.tags, pictures: post.pictures, content, at: new Date(post.post_at!), bio: Boolean(settings?.bio_ready), ai: post.ai_label !== false };
     // A network he hasn't connected yet is left out while another one is there: Instagram alone is a start.
     const connected = (post.networks as Network[]).filter((network) => typeof account !== "string" && account.channels.some((channel) => channel.service === network));
     const networks = connected.length ? connected : (post.networks as Network[]);
@@ -359,7 +361,7 @@ export async function readResults(known?: { organizationId: string; channels: Ch
     await db.from("social_posts").update({ pictures: [] }).eq("id", post.id);
   }
 
-  const { data: posts } = await db.from("social_posts").select("id, status, post_at, updated_at, results, caption, tags, pictures, content").in("status", ["sent", "failed"]).gt("post_at", since.toISOString());
+  const { data: posts } = await db.from("social_posts").select("id, status, post_at, updated_at, results, caption, tags, pictures, content, ai_label").in("status", ["sent", "failed"]).gt("post_at", since.toISOString());
   if (!posts) return { read: 0 };
   let there;
   let channels: Channel[] | undefined;
@@ -418,7 +420,7 @@ export async function readResults(known?: { organizationId: string; channels: Ch
       if (network === "instagram" && content.ending && !result.still && result.state === "scheduled") {
         try {
           const { data: settings } = await db.from("social_settings").select("bio_ready").eq("id", true).single();
-          const going: Going = { id: post.id, caption: post.caption, tags: post.tags, pictures: post.pictures, content, at: now, bio: Boolean(settings?.bio_ready) };
+          const going: Going = { id: post.id, caption: post.caption, tags: post.tags, pictures: post.pictures, content, at: now, bio: Boolean(settings?.bio_ready), ai: post.ai_label !== false };
           results[network] = { id: await deliver(key, network, channelFor(network, channels), going, handing(key, organizationId), false), state: "scheduled", still: true };
           console.error("[social] instagram refused the clip, sent again with its picture:", found.error?.message);
           continue;
@@ -456,7 +458,7 @@ export function planned(posts: Pick<BufferPost, "dueAt" | "text" | "via" | "chan
 }
 
 /** What he can change on a post, also once it's in Buffer. */
-export type Change = Partial<Pick<Database["public"]["Tables"]["social_posts"]["Update"], "content" | "caption" | "tags" | "post_at" | "networks" | "ending_auto" | "status" | "results">>;
+export type Change = Partial<Pick<Database["public"]["Tables"]["social_posts"]["Update"], "content" | "caption" | "tags" | "post_at" | "networks" | "ending_auto" | "ai_label" | "status" | "results">>;
 
 /**
  * A change to a post that waits in Buffer: it's taken out there first, then

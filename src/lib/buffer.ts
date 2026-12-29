@@ -118,18 +118,20 @@ export async function uploadAsset(key: string, organizationId: string, url: stri
 
 /**
  * Each network's own fields. TikTok shows a photo post's title apart from its
- * text (90 characters at most). `voices`: the post has made voices that sound
- * real, which Instagram wants said with its AI label (help.instagram.com/761121959519495;
- * the drawn pictures alone don't need it).
+ * text (90 characters at most). `ai`: the post carries the network's AI label,
+ * his rule for every post that isn't directly from him (`social_posts.ai_label`).
+ * Buffer has it for all of Instagram, and on TikTok for video posts only: it
+ * refuses a photo post that asks for it (support.buffer.com, "Flagging posts as
+ * AI-generated in Buffer", read 2026-12-29). It has none for Facebook.
  */
-export function metadataFor(network: Network, title: string, voices = false) {
+export function metadataFor(network: Network, title: string, { ai = true, video = false } = {}) {
   switch (network) {
     case "instagram":
-      return { instagram: { type: "post", shouldShareToFeed: true, ...(voices && { isAiGenerated: true }) } };
+      return { instagram: { type: "post", shouldShareToFeed: true, ...(ai && { isAiGenerated: true }) } };
     case "facebook":
       return { facebook: { type: "post" } };
     case "tiktok":
-      return { tiktok: { title: title.slice(0, 90) } };
+      return { tiktok: { title: title.slice(0, 90), ...(ai && video && { isAiGenerated: true }) } };
   }
 }
 
