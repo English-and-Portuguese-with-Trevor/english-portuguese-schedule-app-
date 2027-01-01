@@ -1,6 +1,7 @@
 import { addDays } from "date-fns";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
+import { upcoming } from "@/lib/holidays";
 import { type Kind, openings, type Plan, TIME_ZONE } from "@/lib/social";
 
 /**
@@ -13,7 +14,7 @@ import { type Kind, openings, type Plan, TIME_ZONE } from "@/lib/social";
  * week's review waits while the week's others do, since it looks back at them.
  */
 const DAYS_AHEAD = 14;
-export type Waiting = { id: string; kind: string; status: string; post_at: string | null; created_at: string; starred_at: string | null; networks: string[] };
+export type Waiting = { id: string; kind: string; status: string; post_at: string | null; created_at: string; starred_at: string | null; networks: string[]; /** The holiday it was made for (holidays.ts), and the day of that one it's meant to go out. */ holiday?: string | null; for_day?: string | null };
 
 const dayOf = (at: Date) => formatInTimeZone(at, TIME_ZONE, "yyyy-MM-dd");
 const HOLDS_TIME = ["approved", "sending", "sent", "failed"];
@@ -53,12 +54,34 @@ export function pendingTimes(plan: Plan, pending: Pending[], planned: Planned[],
   });
 }
 
-export function fillTimes(plan: Plan, posts: Waiting[], planned: Planned[], now = new Date(), pending: Pending[] = []): { fills: { id: string; at: Date }[]; open: number } {
+/**
+ * A time kept open for a holiday's post, on the day before it and on the day
+ * (Trevor, 2027-01-01), so the bank doesn't fill those days before he has
+ * chosen: the day's first open time, until two days before, when Buffer gets
+ * that day's posts. Not once he has chosen one for the day, or skips the
+ * holiday. The same rule as holidayHolds in the landing repo's posts.js.
+ */
+export function holidayTimes(plan: Plan, taken: Date[], posts: Waiting[], skipped: string[], now: Date): Date[] {
+  const from = dayOf(addDays(now, 2));
+  const held: Date[] = [];
+  for (const { key, before, day } of upcoming(now, DAYS_AHEAD + 2)) {
+    if (skipped.includes(key)) continue;
+    for (const on of [before, day]) {
+      if (on <= from || posts.some((p) => p.holiday === key && p.for_day === on && HOLDS_TIME.includes(p.status))) continue;
+      const first = openings(now, plan, [...taken, ...held], 200).find(({ at }) => dayOf(at) === on);
+      if (first) held.push(first.at);
+    }
+  }
+  return held;
+}
+
+export function fillTimes(plan: Plan, posts: Waiting[], planned: Planned[], now = new Date(), pending: Pending[] = [], skipped: string[] = []): { fills: { id: string; at: Date }[]; open: number } {
   const banked = posts.filter((p) => p.status === "banked" && p.networks.length).sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Drafts written after it are the next week's, which it doesn't look back at.
   const early = (p: Waiting) => posts.some((other) => (other.status === "draft" || (other.status === "banked" && !other.networks.length)) && other.created_at < p.created_at);
   const list = banked.filter((p) => p.kind !== "review" || p.starred_at || !early(p));
   const taken = posts.filter((p) => HOLDS_TIME.includes(p.status) && p.post_at).map((p) => new Date(p.post_at!)).concat(plannedTimes(plan, planned), pendingTimes(plan, pending, planned, now));
+  taken.push(...holidayTimes(plan, taken, posts, skipped, now));
   const last = dayOf(new Date(now.getTime() + DAYS_AHEAD * 86_400_000));
   const free = openings(now, plan, taken, Math.max(80, list.length));
   const soon = (slot: { at: Date }) => dayOf(slot.at) <= last;

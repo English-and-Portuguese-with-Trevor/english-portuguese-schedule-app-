@@ -1,7 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { formatInTimeZone } from "date-fns-tz";
 
 import { askClaude, LIMITS, modelFor, turnCost } from "@/lib/ai";
 import { type Asset, bufferAccount, type BufferPost, type Channel, channelFor, createPost, lastAllowance, metadataFor, deletePost, getPost, MOST_SCHEDULED, readPosts, Refused, takeCalls, uploadAsset, waitingIn } from "@/lib/buffer";
+import { holidayOf, type HolidayDate, upcoming } from "@/lib/holidays";
 import { createServerJobClient } from "@/lib/integration-status";
 import { siteFile } from "@/lib/site-files";
 import {
@@ -12,6 +14,7 @@ import {
   endingFiles,
   EXPRESSION_DECKS,
   finish,
+  type Kind,
   type Lesson,
   type Network,
   NETWORKS,
@@ -23,6 +26,7 @@ import {
   socialMessage,
   socialPrompt,
   textFor,
+  TIME_ZONE,
   type Topic,
   type Written,
 } from "@/lib/social";
@@ -77,7 +81,8 @@ export async function draftPosts(adminId?: string): Promise<{ made: number; drop
   const db = createServerJobClient();
   const [{ data: settings }, { data: posts }, { data: ai }, { data: profiles }, lessons, free] = await Promise.all([
     db.from("social_settings").select("*").eq("id", true).single(),
-    db.from("social_posts").select("kind, content, post_at, created_at").order("created_at", { ascending: false }).limit(400),
+    // A holiday's posts that he hasn't picked aren't part of any week.
+    db.from("social_posts").select("kind, content, post_at, created_at").neq("status", "holiday").order("created_at", { ascending: false }).limit(400),
     db.from("ai_settings").select("enabled, tools_cap").eq("id", true).single(),
     db.from("profiles").select("id, role, full_name").order("created_at"),
     siteFile<Lesson[]>("lessons"),
@@ -165,6 +170,110 @@ export async function draftPosts(adminId?: string): Promise<{ made: number; drop
   if (error) throw new Error(error.message);
   const dropped = reviews.filter(weak).length;
   return { made: ready.length - dropped, dropped };
+}
+
+/** How far ahead a holiday's posts are written: well before the bank reaches those days. */
+export const HOLIDAYS_AHEAD = 90;
+/** What each of a holiday's two days gets written, and how many of them he gets to choose from. */
+const HOLIDAY_KINDS: Record<"before" | "day", Kind[]> = { before: ["words", "choice", "meaning"], day: ["culture", "mistake", "quiz"] };
+const HOLIDAY_QUIET: Record<"before" | "day", Kind[]> = { before: ["culture", "words", "meaning"], day: ["culture", "choice", "words"] };
+const HOLIDAY_CHOICES = 2;
+/** A holiday whose posts keep failing the judge isn't tried forever. */
+const HOLIDAY_MOST = 18;
+
+/**
+ * The holidays' posts (Trevor, 2027-01-01: "the post maker should make them,
+ * well in advance"): once a day, for the next two holidays within three months
+ * that have none for one of their days yet, three are written for the day
+ * before and three for the day, judged like the week's, and the best two of
+ * each wait for him to choose (`holiday`). They never mix with the week's
+ * drafts, the bank or "Approve all", and one he doesn't pick never goes out.
+ * Keeps the year's calendar for the page too (`social_settings.holidays`);
+ * its `day` is saved first, so a run that fails waits for tomorrow.
+ */
+export async function draftHolidays(now = new Date()): Promise<{ made: number; holidays: string[] }> {
+  const db = createServerJobClient();
+  const today = formatInTimeZone(now, TIME_ZONE, "yyyy-MM-dd");
+  const { error: unsaved } = await db.from("social_settings").update({ holidays: { day: today, list: upcoming(now, 400) } as unknown as Json }).eq("id", true);
+  if (unsaved) throw new Error(unsaved.message);
+  const [{ data: settings }, { data: posts }, { data: ai }, { data: profiles }, free] = await Promise.all([
+    db.from("social_settings").select("networks, holidays_skipped").eq("id", true).single(),
+    db.from("social_posts").select("kind, status, content, post_at, created_at, holiday, for_day").order("created_at", { ascending: false }).limit(400),
+    db.from("ai_settings").select("enabled, tools_cap").eq("id", true).single(),
+    db.from("profiles").select("id, role, full_name").order("created_at"),
+    siteFile<Record<string, { text: string }>>("free-lessons"),
+  ]);
+  const admin = profiles?.find((profile) => profile.role === "admin")?.id;
+  if (!settings || !posts || !ai || !profiles || !admin) throw new Error("The post maker isn't set up in the database yet.");
+  const missing = missingHolidays(upcoming(now, HOLIDAYS_AHEAD), posts, settings.holidays_skipped, today).slice(0, 2);
+  if (!missing.length || !ai.enabled) return { made: 0, holidays: [] };
+
+  const conversation = crypto.randomUUID();
+  const { data: limits } = await db.rpc("ai_limits", { p_user: admin, p_conversation: conversation });
+  const spend = limits as { pool_cost: number; period_cost?: number } | null;
+  if (!spend) throw new Error("Couldn't read the AI spend.");
+  if (Number(spend.pool_cost) >= Number(ai.tools_cap)) throw new Error("The tools pool is used up. Raise it on the AI tab.");
+  const turn = { user_id: admin, conversation_id: conversation, model: modelFor(spend.period_cost) };
+  const client = new Anthropic({ maxRetries: 0, timeout: 120_000 });
+  const names = profiles.filter((profile) => profile.role !== "admin").flatMap((profile) => profile.full_name?.trim().split(/\s+/)[0] || []);
+  const earlier = posts as unknown as (Earlier & { holiday: string | null })[];
+  const ids = missing.flatMap(({ holiday }) => holidayOf(holiday.id).lesson ?? []);
+  const { data: paid } = ids.length ? await db.from("lesson_content").select("id, text").in("id", ids) : { data: [] };
+  const textOf = (id: string) => free?.[id]?.text ?? paid?.find((row) => row.id === id)?.text ?? "";
+
+  let made = 0;
+  for (const { holiday, days } of missing) {
+    const { id, name, pt, quiet, day, key } = holiday;
+    const { facts, lesson } = holidayOf(id);
+    const more = lesson && textOf(lesson).slice(0, LIMITS.socialLessonChars);
+    const topics: Topic[] = days.flatMap((when) => (quiet ? HOLIDAY_QUIET : HOLIDAY_KINDS)[when].map((kind) => ({ kind, lesson: { id: "", title: name }, holiday: { id, name, pt, quiet, day, when, facts: more ? `${facts}\n\nAn article about it from his site:\n${more}` : facts } })));
+    // What its posts of this year and the years before taught.
+    const taught = () => earlier.filter((post) => post.content.key?.startsWith(`holiday:${id}:`)).slice(0, 12).map(({ content }) => (content.page ? `${content.title}: ${content.page.point}` : content.title!));
+    const batches = Array.from({ length: Math.ceil(topics.length / BATCH) }, (_, n) => topics.slice(n * BATCH, (n + 1) * BATCH));
+    const written = (await Promise.all(batches.map((batch) => writeBatch(db, client, socialMessage(batch, () => "", taught), batch, names, turn)))).flat();
+    const ready = topics.flatMap((topic, i) => {
+      const words = written[i];
+      return words ? [{ when: topic.holiday!.when, kind: topic.kind, content: finish(topic, words), caption: words.caption, tags: words.tags }] : [];
+    });
+    if (!ready.length) continue;
+    const reviews = await judge(db, client, ready, turn);
+    const kept = bestOfEach(ready.map(({ when }, i) => ({ when, review: reviews[i] })));
+    const endings = pickEndings(kept.map((i) => ready[i].content), earlier, quiet);
+    const { error } = await db.from("social_posts").insert(
+      ready.map(({ when, ...post }, i) => ({
+        ...post,
+        content: { ...post.content, ending: endings[kept.indexOf(i)] } as unknown as Json,
+        networks: settings.networks,
+        review: reviews[i] as unknown as Json,
+        status: kept.includes(i) ? ("holiday" as const) : ("skipped" as const),
+        holiday: key,
+        for_day: when === "before" ? holiday.before : day,
+        created_at: new Date(Date.now() + i).toISOString(),
+      })),
+    );
+    if (error) throw new Error(error.message);
+    earlier.unshift(...kept.map((i) => ({ kind: ready[i].kind, post_at: null, created_at: now.toISOString(), holiday: key, content: { ...ready[i].content, ending: endings[kept.indexOf(i)] } })));
+    made += kept.length;
+  }
+  return { made, holidays: missing.map(({ holiday }) => holiday.key) };
+}
+
+/** The holidays with a day ahead that has nothing to choose from and nothing chosen, soonest first. */
+export function missingHolidays(list: HolidayDate[], posts: { status: string; holiday: string | null; for_day: string | null }[], skipped: string[], today: string) {
+  return list.flatMap((holiday) => {
+    const its = posts.filter((post) => post.holiday === holiday.key);
+    if (skipped.includes(holiday.key) || its.length >= HOLIDAY_MOST) return [];
+    const days = (["before", "day"] as const).filter((when) => holiday[when] > today && !its.some((post) => post.for_day === holiday[when] && post.status !== "skipped"));
+    return days.length ? [{ holiday, days }] : [];
+  });
+}
+
+/** The places of each day's best posts that pass the judge; without a score they stay in the order they came. */
+export function bestOfEach(posts: { when: string; review: Review | null }[]) {
+  const score = (i: number) => posts[i].review?.score ?? KEEP;
+  return ["before", "day"]
+    .flatMap((day) => posts.flatMap((post, i) => (post.when === day && !weak(post.review) ? [i] : [])).sort((a, b) => score(b) - score(a)).slice(0, HOLIDAY_CHOICES))
+    .sort((a, b) => a - b);
 }
 
 const weak = (review: Review | null) => review !== null && review.score < KEEP;
@@ -331,11 +440,11 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
 export async function fillBank(secret: string, now = new Date()): Promise<{ filled: number; open: number }> {
   const db = createServerJobClient();
   const [{ data: settings }, { data: posts }] = await Promise.all([
-    db.from("social_settings").select("plan, planned, videos").eq("id", true).single(),
-    db.from("social_posts").select("id, kind, status, post_at, created_at, starred_at, networks").in("status", ["draft", "banked", "approved", "sending", "sent", "failed"]).or(`post_at.is.null,post_at.gt.${new Date(now.getTime() - DAY).toISOString()}`),
+    db.from("social_settings").select("plan, planned, videos, holidays_skipped").eq("id", true).single(),
+    db.from("social_posts").select("id, kind, status, post_at, created_at, starred_at, networks, holiday, for_day").in("status", ["draft", "banked", "approved", "sending", "sent", "failed"]).or(`post_at.is.null,post_at.gt.${new Date(now.getTime() - DAY).toISOString()}`),
   ]);
   if (!settings || !posts) throw new Error("Couldn't read the plan or the posts.");
-  const { fills, open } = fillTimes(settings.plan as unknown as Plan, posts as unknown as Waiting[], (settings.planned ?? []) as unknown as Planned[], now, (settings.videos ?? []) as unknown as Pending[]);
+  const { fills, open } = fillTimes(settings.plan as unknown as Plan, posts as unknown as Waiting[], (settings.planned ?? []) as unknown as Planned[], now, (settings.videos ?? []) as unknown as Pending[], settings.holidays_skipped);
   const { data: filled, error } = await db.rpc("fill_social_posts", { p_secret: secret, p_fills: fills.map(({ id, at }) => ({ id, at: at.toISOString() })) as unknown as Json, p_open: open });
   if (error) throw new Error(`fill_social_posts: ${error.message}`);
   const count = filled ?? 0;

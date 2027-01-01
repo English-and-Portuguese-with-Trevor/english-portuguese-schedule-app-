@@ -276,6 +276,8 @@ export type Database = {
           content: Json
           created_at: string
           ending_auto: string | null
+          for_day: string | null
+          holiday: string | null
           id: string
           kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
@@ -284,7 +286,7 @@ export type Database = {
           results: Json
           review: Json | null
           starred_at: string | null
-          status: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          status: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped" | "holiday"
           tags: string[]
           updated_at: string
         }
@@ -296,6 +298,8 @@ export type Database = {
           content: Json
           created_at?: string
           ending_auto?: string | null
+          for_day?: string | null
+          holiday?: string | null
           id?: string
           kind: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks: string[]
@@ -304,7 +308,7 @@ export type Database = {
           results?: Json
           review?: Json | null
           starred_at?: string | null
-          status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped" | "holiday"
           tags?: string[]
           updated_at?: string
         }
@@ -316,6 +320,8 @@ export type Database = {
           content?: Json
           created_at?: string
           ending_auto?: string | null
+          for_day?: string | null
+          holiday?: string | null
           id?: string
           kind?: "words" | "quiz" | "fill" | "verb" | "expression" | "culture" | "question" | "review" | "mistake" | "meaning" | "choice"
           networks?: string[]
@@ -324,7 +330,7 @@ export type Database = {
           results?: Json
           review?: Json | null
           starred_at?: string | null
-          status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped"
+          status?: "draft" | "banked" | "approved" | "sending" | "sent" | "failed" | "skipped" | "holiday"
           tags?: string[]
           updated_at?: string
         }
@@ -376,6 +382,8 @@ export type Database = {
           buffer: Json | null
           early_from: string | null
           fill: Json | null
+          holidays: Json | null
+          holidays_skipped: string[]
           id: boolean
           networks: string[]
           plan: Json
@@ -388,6 +396,8 @@ export type Database = {
           buffer?: Json | null
           early_from?: string | null
           fill?: Json | null
+          holidays?: Json | null
+          holidays_skipped?: string[]
           id?: boolean
           networks?: string[]
           plan?: Json
@@ -400,6 +410,8 @@ export type Database = {
           buffer?: Json | null
           early_from?: string | null
           fill?: Json | null
+          holidays?: Json | null
+          holidays_skipped?: string[]
           id?: boolean
           networks?: string[]
           plan?: Json

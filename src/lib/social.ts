@@ -70,7 +70,7 @@ export type Content = {
  * 2026-12-26: "weigh them so the high performers will show up slightly more
  * often"): a first guess, for the jokes that work with the sound off, until the
  * posts' own numbers say otherwise. This is the only place to change it.
- * `cast` is who's in it.
+ * `cast` is who's in it. `calm` ones are the only ones for a quiet holiday.
  */
 export const ENDINGS = {
   "just-one-more-web": { weight: 3, address: "green", cast: ["duda", "livia"] },
@@ -78,12 +78,14 @@ export const ENDINGS = {
   "your-line-web": { weight: 2, address: "brown", cast: ["camila"] },
   "whats-the-catch-web": { weight: 3, address: "brown", cast: ["teo"] },
   "the-usual-web": { weight: 3, address: "green", cast: ["ben", "nanda"] },
-  "first-time-here-web": { weight: 2, address: "brown", cast: ["nanda"] },
+  "first-time-here-web": { weight: 2, address: "brown", cast: ["nanda"], calm: true },
   "it-fits-web": { weight: 2, address: "brown", cast: ["juliana"] },
-  "both-web": { weight: 2, address: "green", cast: ["lucas"] },
+  "both-web": { weight: 2, address: "green", cast: ["lucas"], calm: true },
   "its-just-us-web": { weight: 3, address: "green", cast: ["camila", "lucas"] },
-} satisfies Record<string, { weight: number; address: "green" | "brown"; cast: string[] }>;
+} satisfies Record<string, { weight: number; address: "green" | "brown"; cast: string[]; calm?: true }>;
 export type Ending = keyof typeof ENDINGS;
+/** The two quietest jokes, for a holiday that remembers someone: no shouting, no party. */
+const CALM = (Object.keys(ENDINGS) as Ending[]).filter((id) => "calm" in ENDINGS[id]);
 type SceneOf<Id> = Id extends `${infer Scene}-web` ? Scene : never;
 export type Scene = SceneOf<Ending>;
 /** The same scene under its old name and its new one. */
@@ -101,10 +103,11 @@ export const endingFiles = (id: Ending | Scene) => ({ clip: `${FILES}${sceneOf(i
  * An ending for each new post, taking turns by weight: the one whose wait since
  * it last came up, times its weight, is longest, so never the same one twice in
  * a row, nor the same color of his address. One whose friends are already on the
- * post's pictures lets another go first. `earlier` is newest first.
+ * post's pictures lets another go first. `earlier` is newest first. `quiet`
+ * takes only the calm ones.
  */
-export function pickEndings(posts: { slides?: { friends?: string[] }[] }[], earlier: { content: { ending?: string } }[]): Ending[] {
-  const ids = Object.keys(ENDINGS) as Ending[];
+export function pickEndings(posts: { slides?: { friends?: string[] }[] }[], earlier: { content: { ending?: string } }[], quiet = false): Ending[] {
+  const ids = quiet ? CALM : (Object.keys(ENDINGS) as Ending[]);
   const before = earlier.flatMap((post) => post.content.ending ?? []).map(sceneOf);
   // An older cut, without his address, has no color.
   let color = ENDINGS[earlier.find((post) => post.content.ending)?.content.ending as Ending]?.address;
@@ -123,7 +126,9 @@ export function pickEndings(posts: { slides?: { friends?: string[] }[] }[], earl
   });
 }
 
-export type Topic = { kind: Kind; lesson: Content["lesson"]; card?: Card };
+/** A post for a holiday (holidays.ts): which of its two days it goes out on, and all it may say about it. */
+export type ForHoliday = { id: string; name: string; pt: string; quiet: boolean; day: string; when: "before" | "day"; facts: string };
+export type Topic = { kind: Kind; lesson: Content["lesson"]; card?: Card; holiday?: ForHoliday };
 export type Written = Pick<Content, "title" | "hook" | "slides" | "page"> & { caption: string; tags: string[] };
 
 const clean = (text: string) => text.replace(/[ \t]+/g, " ").trim();
@@ -287,13 +292,29 @@ ${JSON.stringify(EXAMPLE)}
 Answer with only a JSON array, one object like that per post, in the same order.`;
 }
 
+const longDay = (day: string) => formatInTimeZone(new Date(`${day}T12:00:00Z`), "UTC", "EEEE, MMMM d");
+
+/** What a holiday's post comes from, in place of a lesson. */
+function aboutHoliday({ name, pt, quiet, day, when, facts }: ForHoliday) {
+  return `For a holiday: ${name} (${pt}), ${longDay(day)}. This post goes out ${when === "before" ? "the day before, so it gets people ready: what to say, what happens tomorrow" : "on the day itself, so it's about today"}. Teach one useful piece of Portuguese that fits the day; slide 1 or 2 makes clear which holiday it is. The facts below are all you may say about the holiday. A historical person named in them may be named. For a US holiday, the angle is talking about it with Brazilians. Give no year and no weekday.${
+    quiet
+      ? " This day remembers people: calm and respectful from the first slide to the last. No jokes, no party, no puns, no exclamation marks, no wishing anyone a happy day, and friends only in calm poses (listening, thinking, explaining, patient, hello, touched, storytelling, hug, reading). The last question is gentle, never about someone's own loss."
+      : ""
+  }
+<facts>
+${facts}
+</facts>`;
+}
+
 /** One AI call's posts. `text` is each lesson's own text, `taught` what earlier posts from it were about. */
 export function socialMessage(topics: Topic[], text: (id: string) => string, taught: (topic: Topic) => string[]) {
   return topics
     .map((topic, i) => {
-      const { kind, lesson, card } = topic;
+      const { kind, lesson, card, holiday } = topic;
       const before = taught(topic);
-      const about = card
+      const about = holiday
+        ? aboutHoliday(holiday)
+        : card
         ? `The expression: ${clean(card.front)} = ${clean(card.back)}${card.example ? ` (${clean(card.example)})` : ""}`
         : kind === "review"
           ? "The week's posts are below. Take one sentence from each of five of them."
@@ -407,8 +428,8 @@ export function parsePosts(reply: string, topics: Topic[], names: string[] = [])
 }
 
 /** What's saved as the draft. */
-export function finish({ kind, lesson, card }: Topic, { title, hook, slides, page }: Written): Content {
-  return { lesson, key: card ? `expression:${clean(card.front)}` : `${kind}:${lesson.id}:${title}`, title, hook, slides, page };
+export function finish({ kind, lesson, card, holiday }: Topic, { title, hook, slides, page }: Written): Content {
+  return { lesson, key: holiday ? `holiday:${holiday.id}:${title}` : card ? `expression:${clean(card.front)}` : `${kind}:${lesson.id}:${title}`, title, hook, slides, page };
 }
 
 export type Plan = { time: string; kind: Kind }[][];

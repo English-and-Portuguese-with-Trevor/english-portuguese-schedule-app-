@@ -37,7 +37,7 @@ const Body = z.discriminatedUnion("action", [
         networks: z.array(z.enum(NETWORKS)),
         ending_auto: z.string().max(40).nullable(),
         ai_label: z.boolean(),
-        status: z.enum(["approved", "banked", "draft"]),
+        status: z.enum(["approved", "banked", "draft", "holiday"]),
       })
       .partial()
       .strict(),
