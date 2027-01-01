@@ -807,6 +807,14 @@ export type Database = {
         Args: { p_id: string; p_starred: boolean; p_moves?: Json }
         Returns: Database["public"]["Tables"]["social_posts"]["Row"][]
       }
+      claim_social_video: {
+        Args: { p_secret: string }
+        Returns: Json
+      }
+      save_social_video: {
+        Args: { p_secret: string; p_day: string; p_fields: Json; p_planned?: Json }
+        Returns: undefined
+      }
       fill_social_posts: {
         Args: { p_secret: string; p_fills: Json; p_open: number }
         Returns: number

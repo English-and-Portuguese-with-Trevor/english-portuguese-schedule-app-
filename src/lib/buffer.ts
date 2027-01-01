@@ -145,8 +145,8 @@ const CREATE = `mutation ($input: CreatePostInput!) {
 /** Buffer read the post and said no, so nothing was made there: it can be tried again another way. */
 export class Refused extends Error {}
 
-/** One picture or clip on a post, in the order they swipe. */
-export type Asset = { image: { id: string } } | { video: { id: string } };
+/** One picture or clip on a post, in the order they swipe. `thumbnailOffset`: the moment on a reel's cover, in milliseconds. */
+export type Asset = { image: { id: string } } | { video: { id: string; metadata?: { thumbnailOffset: number } } };
 
 /** Sends one post to one account, at `at` when that's still ahead, else now. Answers Buffer's post id. */
 export async function createPost(

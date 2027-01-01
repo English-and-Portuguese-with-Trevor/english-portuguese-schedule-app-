@@ -48,14 +48,14 @@ type Db = ReturnType<typeof createServerJobClient>;
 const BUCKET = "social";
 const DAY = 86_400_000;
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * Adds the Buffer requests just made to the day's count (`own`: the ones made
  * for one network alone) and keeps what Buffer said about the account, for the
  * admin board's tracker.
  */
-async function countCalls(db: Db, own: Partial<Record<Network, number>> = {}, channels?: Channel[]) {
+export async function countCalls(db: Db, own: Partial<Record<Network, number>> = {}, channels?: Channel[]) {
   const made = takeCalls();
   if (made) await db.rpc("count_social_calls", { p_calls: made, p_networks: own });
   if (!channels) return;
@@ -370,6 +370,33 @@ async function deliver(key: string, network: Network, channel: Channel, post: Go
   }
 }
 
+/** Takes the post with the latest time back out of Buffer, never one of his own there nor one he moved there: it's approved still, and a later run hands it over again. */
+export async function makeRoom(channel: Channel, there: Map<string, BufferPost>, waiting: Map<string, number>) {
+  const db = createServerJobClient();
+  const { data: later } = await db.from("social_posts").select("id, post_at, results").eq("status", "sent").gt("post_at", new Date(Date.now() + 20 * 60_000).toISOString());
+  const idsOf = (post: { results: Json }) => Object.values(post.results as unknown as Results).flatMap(({ id, state }) => (id && state === "scheduled" && there.get(id)?.status === "scheduled" ? [id] : []));
+  // He moved it there, whether that was read yet or not.
+  const moved = (post: { results: Json; post_at: string | null }) => idsOf(post).some((id) => Math.abs(new Date(there.get(id)!.dueAt ?? 0).getTime() - new Date(post.post_at!).getTime()) > 60_000);
+  const last = (later ?? []).filter((post) => idsOf(post).some((id) => there.get(id)!.channelId === channel.id) && !moved(post)).sort((a, b) => b.post_at!.localeCompare(a.post_at!))[0];
+  if (!last) return;
+  let out = idsOf(last);
+  try {
+    await changePost(last.id, {});
+  } catch (err) {
+    console.error("[social] couldn't make all the room in Buffer:", err);
+    // Out on one network and still there on another: it waits here with what's there, so a later run fills in the rest.
+    const { data: now } = await db.from("social_posts").select("status, results").eq("id", last.id).single();
+    const left = Object.entries((now?.results ?? {}) as unknown as Results).filter(([, result]) => result?.state === "scheduled");
+    out = out.filter((id) => !left.some(([, result]) => result?.id === id));
+    if (out.length && now?.status === "sent") await db.from("social_posts").update({ status: "approved", claimed_at: null, results: Object.fromEntries(left) as unknown as Json }).eq("id", last.id);
+  }
+  for (const id of out) {
+    const { channelId } = there.get(id)!;
+    waiting.set(channelId, waiting.get(channelId)! - 1);
+    there.delete(id);
+  }
+}
+
 /** Sends every approved post that's due. Each network stands alone: one that fails doesn't stop the others. */
 export async function sendDue(secret: string): Promise<{ sent: number; failed: number }> {
   const db = createServerJobClient();
@@ -380,16 +407,19 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
   const account = key ? await bufferAccount(key).catch(message) : "Buffer isn't connected yet.";
   const { data: settings } = await db.from("social_settings").select("bio_ready").eq("id", true).single();
 
-  // Early ones wait while Buffer is full: its limit counts what he scheduled there himself too.
+  // Early ones wait while Buffer is full: its limit counts what he scheduled there himself too. They also wait when it doesn't answer.
   const soon = (post: { post_at: string | null }) => new Date(post.post_at!).getTime() < Date.now() + 20 * 60_000;
-  const waiting =
-    typeof account === "string" || posts.every(soon)
-      ? new Map<string, number>()
-      : await readPosts(key!, account.organizationId, account.channels.map((channel) => channel.id), new Date(Date.now() - DAY)).then(waitingIn, () => new Map<string, number>());
+  const there = typeof account === "string" ? null : await readPosts(key!, account.organizationId, account.channels.map((channel) => channel.id), new Date(Date.now() - DAY)).catch((err) => (console.error("[social] couldn't read what waits in Buffer:", err), null));
+  const waiting = there ? waitingIn(there) : new Map<string, number>();
 
+  const isFull = async ({ organizationId, channels }: { organizationId: string; channels: Channel[] }, network: Network) => {
+    const { id } = channelFor(network, channels);
+    return readPosts(key!, organizationId, [id], new Date()).then((now) => (waitingIn(now).get(id) ?? 0) >= MOST_SCHEDULED, () => true);
+  };
   const own: Partial<Record<Network, number>> = {};
   let sent = 0;
-  let held = 0;
+  let held = 0; // early ones
+  let waits = 0;
   for (const post of [...posts].sort((a, b) => a.post_at!.localeCompare(b.post_at!))) {
     const results = { ...(post.results as unknown as Results) };
     const save = (extra: { status?: "sent" | "failed" } = {}) => db.from("social_posts").update({ results: results as unknown as Json, ...extra }).eq("id", post.id);
@@ -401,12 +431,20 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
     const networks = connected.length ? connected : (post.networks as Network[]);
     const hand = typeof account === "string" ? null : handing(key!, account.organizationId);
     const targets = typeof account === "string" ? [] : account.channels.filter((channel) => networks.includes(channel.service as Network));
-    if (!soon(post) && targets.some((channel) => (waiting.get(channel.id) ?? 0) >= MOST_SCHEDULED)) {
+    const full = (channel: Channel) => (waiting.get(channel.id) ?? 0) >= MOST_SCHEDULED;
+    const missing = targets.filter((channel) => !results[channel.service as Network]?.id);
+    // One chosen late, like a holiday's that same morning, still makes its time: the last of the others comes back out and waits here.
+    if (soon(post) && there) for (const channel of missing) if (full(channel)) await makeRoom(channel, there, waiting);
+    const early = !soon(post);
+    const silent = key && typeof account === "string" && going.at.getTime() > Date.now();
+    if (silent || (early && missing.length && (!there || missing.some(full)))) {
       await db.from("social_posts").update({ status: "approved", claimed_at: null }).eq("id", post.id);
-      held += 1;
+      waits += 1;
+      if (early) held += 1;
       continue;
     }
-    for (const channel of targets) waiting.set(channel.id, (waiting.get(channel.id) ?? 0) + 1);
+    for (const channel of missing) waiting.set(channel.id, (waiting.get(channel.id) ?? 0) + 1);
+    let again = false;
     for (const network of networks) {
       if (results[network]?.id) continue;
       try {
@@ -415,11 +453,22 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
         own[network] = (own[network] ?? 0) + 1;
         results[network] = { id: await deliver(key!, network, channel, going, hand), state: "scheduled" };
       } catch (err) {
+        // Full after all: another run, or he, was quicker. It waits for a place until its time.
+        if (err instanceof Refused && typeof account !== "string" && going.at.getTime() > Date.now() && (await isFull(account, network))) {
+          again = true;
+          continue;
+        }
         console.error(`[social] ${network} failed:`, err);
         results[network] = { state: "error", error: message(err), at: new Date().toISOString() };
       }
       // Saved after each one, so a job that dies never forgets what it already sent.
       await save();
+    }
+    if (again) {
+      await db.from("social_posts").update({ status: "approved", claimed_at: null, results: results as unknown as Json }).eq("id", post.id);
+      waits += 1;
+      if (early) held += 1;
+      continue;
     }
     const failed = networks.some((network) => results[network]?.state === "error");
     await save({ status: failed ? "failed" : "sent" });
@@ -428,7 +477,7 @@ export async function sendDue(secret: string): Promise<{ sent: number; failed: n
   // Looked at again in three hours, or 15 minutes before a post's time, whichever comes first.
   if (held) await db.from("social_settings").update({ early_from: new Date(Date.now() + 3 * 3_600_000).toISOString() }).eq("id", true);
   await countCalls(db, own, typeof account === "string" ? undefined : account.channels);
-  return { sent, failed: posts.length - sent - held };
+  return { sent, failed: posts.length - sent - waits };
 }
 
 /**
