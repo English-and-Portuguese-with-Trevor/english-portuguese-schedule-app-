@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         English <em className="text-brand-accent">&amp;</em> Portuguese With Trevor
       </a>
       <h1 className="title mt-8 text-3xl">Privacy Policy</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Last updated December 22, 2026</p>
+      <p className="mt-1 text-sm text-muted-foreground">Last updated January 1, 2027</p>
 
       <div className="mt-8 flex flex-col gap-6 leading-relaxed [&_h2]:font-display [&_h2]:text-xl [&_h2]:text-brand [&_ul]:list-disc [&_ul]:pl-5">
         <p>
@@ -289,7 +289,17 @@ export default function PrivacyPage() {
               copies.
             </li>
           </ul>
-          <p>There are no analytics, advertising or tracking cookies.</p>
+          <p>There are no advertising or tracking cookies.</p>
+        </section>
+
+        <section className="flex flex-col gap-2">
+          <h2>Visit counts</h2>
+          <p>
+            Trevor counts how many visits the sites get, as daily totals only: which pages were opened, and
+            whether visits came from places like Instagram, Google or a direct link. The totals say nothing
+            about you. No name, account, IP address or device is kept with them, and nothing is saved in
+            your browser to count you.
+          </p>
         </section>
 
         <section className="flex flex-col gap-2">
